@@ -1,0 +1,9 @@
+ALWAYS read `AGENT-GUARDRAILS.md` and `AGENTS.md` completely BEFORE modifying any file in this project.
+
+Non-negotiable summary:
+- Stack: Next.js 16 App Router (Turbopack dev / `--webpack` build) + React 19 + TypeScript + Supabase PostgreSQL + Drizzle ORM using `pg` (`node-postgres` Pool in `src/db/index.ts`). NEVER switch back to `postgres` (`postgres.js`) or TanStack Start.
+- Surgical edits only: read full target files first, never omit closing brackets/parentheses, never break working modules (`SỐ 01`–`SỐ 09`, storefront, or 18-module `/admin`).
+- Security & UX invariants: NO exposed demo/RBAC credentials on `/dangnhap` or `/admin`; NO public `"Quản trị"` links on `SiteHeader` or `SiteFooter`; redirect all `/dangnhap` logins to `/` by default.
+- Design system: Strict `rounded-none` on buttons, cards, inputs, modals, tables, and Admin panels (`rounded-full` ONLY on avatars and donut chart). Palette: `#24402f`, `#182c20`, `#ede4d0`, `#e3d8c1`, `#a9873f`.
+- Media: Always use `src/assets/` + `normalizeMediaUrl()`. Never write OS disk paths (`C:\...`, `D:\...`, `file:///...`) to DB.
+- Verify EVERY change by running and passing `npm run lint`, `npm test`, and `npm run build`.
