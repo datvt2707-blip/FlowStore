@@ -410,9 +410,21 @@ type OtpChallengeRecord = {
   createdAt: string;
 };
 
+type AdminTrustedDeviceRecord = {
+  id: string;
+  userId: string;
+  deviceFingerprint: string;
+  deviceName: string | null;
+  userAgent: string | null;
+  expiresAt: string;
+  lastUsedAt: string;
+  createdAt: string;
+};
+
 type MemoryStore = {
   users: UserRecord[];
   otpChallenges: OtpChallengeRecord[];
+  adminTrustedDevices: AdminTrustedDeviceRecord[];
   addresses: AddressRecord[];
   categories: CategoryRecord[];
   products: ProductRecord[];
@@ -1301,6 +1313,7 @@ function makeInitialStore(): MemoryStore {
   return {
     users,
     otpChallenges: [],
+    adminTrustedDevices: [],
     addresses: [
       {
         id: "addr-1",
@@ -1977,6 +1990,90 @@ export async function verifyOtpChallengeRecord(input: {
   }
   store.otpChallenges = store.otpChallenges.filter((c) => c.id !== match.id);
   return { ok: true };
+}
+
+export async function isAdminTrustedDevice(
+  userId: string,
+  deviceFingerprint: string,
+): Promise<boolean> {
+  const dbResult = await tryDb(async (db) => {
+    const rows = await db
+      .select({ id: schema.adminTrustedDevices.id })
+      .from(schema.adminTrustedDevices)
+      .where(
+        and(
+          eq(schema.adminTrustedDevices.userId, userId),
+          eq(schema.adminTrustedDevices.deviceFingerprint, deviceFingerprint),
+          gte(schema.adminTrustedDevices.expiresAt, new Date()),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
+  });
+  if (dbResult !== null) return dbResult;
+
+  const now = Date.now();
+  return getMemoryStore().adminTrustedDevices.some(
+    (device) =>
+      device.userId === userId &&
+      device.deviceFingerprint === deviceFingerprint &&
+      new Date(device.expiresAt).getTime() >= now,
+  );
+}
+
+export async function trustAdminDevice(input: {
+  userId: string;
+  deviceFingerprint: string;
+  deviceName?: string;
+  userAgent?: string;
+  ttlDays?: number;
+}): Promise<void> {
+  const expiresAt = new Date(Date.now() + (input.ttlDays ?? 30) * 24 * 60 * 60 * 1000);
+  const dbResult = await tryDb(async (db) => {
+    await db
+      .insert(schema.adminTrustedDevices)
+      .values({
+        userId: input.userId,
+        deviceFingerprint: input.deviceFingerprint,
+        deviceName: input.deviceName?.trim() || null,
+        userAgent: input.userAgent?.trim() || null,
+        expiresAt,
+        lastUsedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [schema.adminTrustedDevices.userId, schema.adminTrustedDevices.deviceFingerprint],
+        set: {
+          deviceName: input.deviceName?.trim() || null,
+          userAgent: input.userAgent?.trim() || null,
+          expiresAt,
+          lastUsedAt: new Date(),
+        },
+      });
+  });
+  if (dbResult !== null) return;
+
+  const store = getMemoryStore();
+  const existing = store.adminTrustedDevices.find(
+    (device) =>
+      device.userId === input.userId && device.deviceFingerprint === input.deviceFingerprint,
+  );
+  if (existing) {
+    existing.deviceName = input.deviceName?.trim() || null;
+    existing.userAgent = input.userAgent?.trim() || null;
+    existing.expiresAt = expiresAt.toISOString();
+    existing.lastUsedAt = new Date().toISOString();
+  } else {
+    store.adminTrustedDevices.push({
+      id: crypto.randomUUID(),
+      userId: input.userId,
+      deviceFingerprint: input.deviceFingerprint,
+      deviceName: input.deviceName?.trim() || null,
+      userAgent: input.userAgent?.trim() || null,
+      expiresAt: expiresAt.toISOString(),
+      lastUsedAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
+    });
+  }
 }
 
 export async function getUserById(userId: string): Promise<UserRecord | null> {

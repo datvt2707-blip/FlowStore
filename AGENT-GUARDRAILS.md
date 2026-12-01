@@ -1,6 +1,8 @@
 <!-- LOVABLE:BEGIN -->
+
 > [!IMPORTANT]
 > This project is connected to Lovable. Do not rewrite published Git history with force pushes, rebases, amended/rewritten commits, or squashes that have already reached Lovable.
+
 <!-- LOVABLE:END -->
 
 # AGENT-GUARDRAILS.md — Constitution for AI Coding Agents
@@ -320,6 +322,13 @@ Do not claim success if lint, test, or build fails. If a failure is objectively 
 
 ---
 
-## 17. Final Principle
+## 17. Third-Party Environment and API Key Protection
+
+- API and secret configuration for third-party services (Email: Brevo/Resend/SMTP, payment, OAuth, Firebase, Zalo, AI, and other integrations) belongs in `.env` / deployment environment variables; existing variable names and provider call structure must be preserved.
+- Never delete, comment out, rename, or replace real provider integrations merely because keys are temporarily missing or a local environment cannot connect. Do not substitute hard-coded mock data or fake successful responses for live API behavior.
+- Existing live provider behavior must remain intact. If configuration is missing or a provider fails, handle it explicitly with Vietnamese UI/API errors and server logs, while retaining the original provider-fallback architecture for deployment when keys are supplied.
+- Never commit real API keys, secrets, tokens, passwords, or credentials. Keep secrets server-side and do not expose them through `NEXT_PUBLIC_*` variables or client bundles.
+
+## 18. Final Principle
 
 When in doubt, preserve working behavior and stop. Accuracy, isolation, privacy, and zero regression outweigh task speed.

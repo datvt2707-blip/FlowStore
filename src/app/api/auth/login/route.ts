@@ -1,12 +1,21 @@
 import { NextResponse } from "next/server";
-import { authenticateUser } from "@/db/store";
-import { sessionCookieOptions, signSessionToken } from "@/lib/auth";
+import { authenticateUser, isAdminTrustedDevice } from "@/db/store";
+import {
+  ADMIN_PENDING_COOKIE_NAME,
+  getAdminDeviceFingerprint,
+  sessionCookieOptions,
+  signAdminPendingToken,
+  signSessionToken,
+} from "@/lib/auth";
+import { isStaffRole } from "@/lib/rbac";
+import { sendAdminOtpChallenge } from "@/lib/services/auth-otp.service";
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
     const identifier = String(body?.identifier ?? "");
     const password = String(body?.password ?? "");
+    const deviceId = String(body?.deviceId ?? "").trim();
 
     if (!identifier.trim() || !password) {
       return NextResponse.json(
@@ -27,6 +36,36 @@ export async function POST(req: Request) {
         { message: "Tài khoản này đang tạm khóa. Vui lòng liên hệ hotline 0964 851 720." },
         { status: 403 },
       );
+    }
+
+    if (isStaffRole(user.role)) {
+      const fingerprint = getAdminDeviceFingerprint(req, deviceId);
+      const trusted = await isAdminTrustedDevice(user.id, fingerprint);
+      if (!trusted) {
+        const challenge = await sendAdminOtpChallenge({ email: user.email });
+        if (!challenge.ok) {
+          return NextResponse.json({ message: challenge.message }, { status: 503 });
+        }
+        const pendingToken = await signAdminPendingToken({
+          userId: user.id,
+          email: user.email,
+          fingerprint,
+        });
+        const res = NextResponse.json(
+          {
+            requireAdminOtp: true,
+            emailMasked: challenge.message,
+          },
+          { status: 202 },
+        );
+        res.cookies.set({
+          ...sessionCookieOptions(req),
+          name: ADMIN_PENDING_COOKIE_NAME,
+          value: pendingToken,
+          maxAge: 10 * 60,
+        });
+        return res;
+      }
     }
 
     const token = await signSessionToken({

@@ -92,12 +92,25 @@ function LoginFormContent() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [adminDeviceId, setAdminDeviceId] = useState("");
+  const [adminOtpRequired, setAdminOtpRequired] = useState(false);
+  const [adminOtpCode, setAdminOtpCode] = useState("");
 
   // Real OAuth 2.0 popup / redirect status
   const [oauthNotice, setOauthNotice] = useState<{
     provider: "google" | "facebook";
     message: string;
   } | null>(null);
+
+  useEffect(() => {
+    const key = "hl_admin_device_id";
+    let deviceId = window.localStorage.getItem(key);
+    if (!deviceId) {
+      deviceId = crypto.randomUUID();
+      window.localStorage.setItem(key, deviceId);
+    }
+    setAdminDeviceId(deviceId);
+  }, []);
 
   async function redirectAfterLogin() {
     await refreshAuth();
@@ -217,7 +230,9 @@ function LoginFormContent() {
     try {
       const endpoint = tab === "credentials" ? "/api/auth/login" : "/api/auth/register";
       const payload =
-        tab === "credentials" ? { identifier, password } : { fullName, email, phone, password };
+        tab === "credentials"
+          ? { identifier, password, deviceId: adminDeviceId }
+          : { fullName, email, phone, password };
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -225,6 +240,12 @@ function LoginFormContent() {
         body: JSON.stringify(payload),
       });
       const data = await res.json();
+      if (tab === "credentials" && res.status === 202 && data.requireAdminOtp) {
+        setAdminOtpRequired(true);
+        setAdminOtpCode("");
+        toast.info("Thiết bị mới: vui lòng nhập mã OTP gửi tới email quản trị.");
+        return;
+      }
       if (!res.ok) {
         toast.error(data.message ?? "Thông tin chưa hợp lệ.");
         return;
@@ -237,6 +258,30 @@ function LoginFormContent() {
       await redirectAfterLogin();
     } catch {
       toast.error("Có lỗi kết nối máy chủ.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleAdminOtpVerify(e: React.FormEvent) {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/admin/otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: adminOtpCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.message || "Mã xác minh chưa chính xác.");
+        return;
+      }
+      setAdminOtpRequired(false);
+      toast.success(`Chào mừng ${data.user.fullName} quay lại tiệm.`);
+      await redirectAfterLogin();
+    } catch {
+      toast.error("Không thể kết nối máy chủ để xác minh OTP.");
     } finally {
       setSubmitting(false);
     }
@@ -548,6 +593,45 @@ function LoginFormContent() {
                 Đã có tài khoản mật khẩu? Đăng nhập bằng Mật khẩu →
               </button>
             </div>
+          ) : adminOtpRequired ? (
+            <form onSubmit={handleAdminOtpVerify} className="mt-6 space-y-4">
+              <div className="border border-[#a9873f]/55 bg-[#f6f1e4] px-4 py-4">
+                <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-[#a9873f]">
+                  Thiết bị mới
+                </p>
+                <p className="mt-2 text-sm leading-relaxed text-[#24402f]">
+                  Nhập mã xác minh 6 số đã gửi tới email quản trị để tiếp tục đăng nhập.
+                </p>
+              </div>
+              <input
+                required
+                autoComplete="one-time-code"
+                inputMode="numeric"
+                maxLength={6}
+                value={adminOtpCode}
+                onChange={(e) => setAdminOtpCode(e.target.value.replace(/[^0-9]/g, ""))}
+                placeholder="000000"
+                className="h-12 w-full border border-[#24402f] bg-[#f6f1e4] px-3 text-center text-lg font-semibold tracking-[0.35em] text-[#24402f] focus:outline-none rounded-none tabular-nums"
+              />
+              <Button
+                type="submit"
+                disabled={submitting || adminOtpCode.length !== 6}
+                className="h-11 w-full bg-[#24402f] text-xs uppercase tracking-[0.2em] text-[#ede4d0] hover:bg-[#1a3023] rounded-none"
+              >
+                {submitting ? "Đang xác minh..." : "Xác nhận & Đăng nhập"}
+                <ArrowRight size={14} className="ml-2" />
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminOtpRequired(false);
+                  setAdminOtpCode("");
+                }}
+                className="h-10 w-full border border-[#24402f]/30 text-xs text-[#24402f] hover:bg-[#24402f]/5 rounded-none"
+              >
+                Hủy và quay lại đăng nhập
+              </button>
+            </form>
           ) : (
             <form onSubmit={handleCredentialsSubmit} className="mt-6 space-y-4">
               {tab === "credentials" ? (

@@ -1,8 +1,10 @@
 import { SignJWT, jwtVerify } from "jose";
+import * as crypto from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { isStaffRole, type RoleName } from "@/lib/rbac";
 
 export const SESSION_COOKIE_NAME = "hl_session";
+export const ADMIN_PENDING_COOKIE_NAME = "hl_admin_pending";
 
 export type SessionPayload = {
   userId: string;
@@ -17,6 +19,53 @@ function getJwtSecret(): Uint8Array {
   const secret =
     process.env["JWT_SECRET"]?.trim() || "huong-ly-pho-co-dev-secret-2026-change-in-production";
   return new TextEncoder().encode(secret);
+}
+
+export async function signAdminPendingToken(payload: {
+  userId: string;
+  email: string;
+  fingerprint: string;
+}): Promise<string> {
+  return new SignJWT({ ...payload, purpose: "admin-otp" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("10m")
+    .sign(getJwtSecret());
+}
+
+export async function verifyAdminPendingToken(token: string): Promise<{
+  userId: string;
+  email: string;
+  fingerprint: string;
+} | null> {
+  try {
+    const { payload } = await jwtVerify(token, getJwtSecret());
+    if (
+      payload["purpose"] !== "admin-otp" ||
+      typeof payload["userId"] !== "string" ||
+      typeof payload["email"] !== "string" ||
+      typeof payload["fingerprint"] !== "string"
+    )
+      return null;
+    return {
+      userId: payload["userId"],
+      email: payload["email"],
+      fingerprint: payload["fingerprint"],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function getAdminDeviceFingerprint(req: Request, suppliedDeviceId?: string): string {
+  const deviceId = suppliedDeviceId?.trim();
+  if (deviceId) return crypto.createHash("sha256").update(deviceId).digest("hex");
+  const ip =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("x-real-ip") ||
+    "127.0.0.1";
+  const ua = req.headers.get("user-agent")?.trim() || "unknown";
+  return crypto.createHash("sha256").update(`${ip}|${ua}`).digest("hex");
 }
 
 export async function signSessionToken(payload: SessionPayload): Promise<string> {

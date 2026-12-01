@@ -57,6 +57,23 @@ export const otpChallenges = pgTable("otp_challenges", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+export const adminTrustedDevices = pgTable(
+  "admin_trusted_devices",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    deviceFingerprint: varchar("device_fingerprint", { length: 64 }).notNull(),
+    deviceName: varchar("device_name", { length: 120 }),
+    userAgent: text("user_agent"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("admin_trusted_devices_user_device_idx").on(t.userId, t.deviceFingerprint)],
+);
+
 export const userAddresses = pgTable("user_addresses", {
   id: uuid("id").defaultRandom().primaryKey(),
   userId: uuid("user_id")

@@ -79,6 +79,62 @@ export async function sendOtpChallenge(input: { channel: OtpChannel; target: str
   };
 }
 
+export async function sendAdminOtpChallenge(input: { email: string }): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  const target = input.email.trim().toLowerCase();
+  if (!target.includes("@")) {
+    return { ok: false, message: "Tài khoản nhân sự chưa có email hợp lệ để nhận mã OTP." };
+  }
+
+  if (!hasAnyLiveEmailConfig()) {
+    console.error("[Admin Email OTP] Chưa cấu hình SMTP, Brevo hoặc Resend trong .env.");
+    return {
+      ok: false,
+      message:
+        "Chưa cấu hình dịch vụ gửi email cho đăng nhập admin. Vui lòng liên hệ quản trị hệ thống.",
+    };
+  }
+
+  const code = generate6DigitCode();
+  await createOtpChallenge({ channel: "email", target, code, ttlMinutes: 10 });
+
+  const html = buildPhoCoEmailHtml({
+    eyebrow: "Bảo mật tài khoản nhân sự",
+    heading: "Xác minh đăng nhập thiết bị mới",
+    paragraphs: [
+      "Hệ thống phát hiện một thiết bị mới đang đăng nhập tài khoản quản trị Hương Ly.",
+      "Nhập mã xác thực sau trong vòng 10 phút. Không chia sẻ mã này cho bất kỳ ai:",
+    ],
+    highlightBox: code,
+  });
+
+  const dispatched = await sendTransactionalEmail({
+    to: target,
+    subject: `[Hương Ly] Mã xác minh đăng nhập quản trị: ${code}`,
+    html,
+    text: `Mã xác minh đăng nhập quản trị Hương Ly của bạn là ${code}. Mã có hiệu lực 10 phút.`,
+  });
+
+  if (!dispatched.ok) {
+    console.error(
+      "[Admin Email OTP] Gửi email thất bại:",
+      dispatched.error || "Unknown provider error",
+    );
+    return {
+      ok: false,
+      message:
+        "Không thể gửi mã xác minh email lúc này. Vui lòng kiểm tra cấu hình SMTP/Brevo/Resend hoặc thử lại sau.",
+    };
+  }
+
+  return {
+    ok: true,
+    message: `Đã gửi mã xác minh 6 số tới email quản trị ${target.replace(/(.{2}).*(@.*)/, "$1***$2")}.`,
+  };
+}
+
 export async function verifyOtpChallenge(input: {
   channel: OtpChannel;
   target: string;
