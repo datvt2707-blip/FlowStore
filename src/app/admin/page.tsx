@@ -122,9 +122,6 @@ export default function AdminDashboardPage() {
   const [loginId, setLoginId] = useState("");
   const [loginPw, setLoginPw] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
-  const [adminDeviceId, setAdminDeviceId] = useState("");
-  const [adminOtpRequired, setAdminOtpRequired] = useState(false);
-  const [adminOtpCode, setAdminOtpCode] = useState("");
 
   const avatarRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
@@ -137,13 +134,6 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     setChartMounted(true);
-    const key = "hl_admin_device_id";
-    let deviceId = window.localStorage.getItem(key);
-    if (!deviceId) {
-      deviceId = crypto.randomUUID();
-      window.localStorage.setItem(key, deviceId);
-    }
-    setAdminDeviceId(deviceId);
   }, []);
 
   useEffect(() => {
@@ -214,19 +204,9 @@ export default function AdminDashboardPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          identifier: loginId.trim(),
-          password: loginPw,
-          deviceId: adminDeviceId,
-        }),
+        body: JSON.stringify({ identifier: loginId.trim(), password: loginPw }),
       });
       const json = await res.json();
-      if (res.status === 202 && json.requireAdminOtp) {
-        setAdminOtpRequired(true);
-        setAdminOtpCode("");
-        toast.info("Thiết bị mới: vui lòng nhập mã OTP gửi tới email quản trị.");
-        return;
-      }
       if (!res.ok) {
         toast.error(json.message || "Sai tài khoản hoặc mật khẩu nhân sự.");
         return;
@@ -241,36 +221,6 @@ export default function AdminDashboardPage() {
       await fetchOverview(true);
     } catch {
       toast.error("Lỗi kết nối máy chủ.");
-    } finally {
-      setLoginLoading(false);
-    }
-  }
-
-  async function handleAdminOtpVerify(e: React.FormEvent) {
-    e.preventDefault();
-    setLoginLoading(true);
-    try {
-      const res = await fetch("/api/auth/admin/otp/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: adminOtpCode }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        toast.error(json.message || "Mã xác minh chưa chính xác.");
-        return;
-      }
-      if (!isStaffRole(json.user?.role)) {
-        toast.error("Tài khoản này không có quyền vào Trang Quản Trị.");
-        return;
-      }
-      setAdminOtpRequired(false);
-      toast.success(`Chào mừng ${json.user.fullName} vào bàn điều hành Hương Ly.`);
-      loadedUserRef.current = json.user.id;
-      await refreshAuth();
-      await fetchOverview(true);
-    } catch {
-      toast.error("Không thể kết nối máy chủ để xác minh OTP.");
     } finally {
       setLoginLoading(false);
     }
@@ -383,80 +333,40 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {adminOtpRequired ? (
-            <form onSubmit={handleAdminOtpVerify} className="mt-6 space-y-4">
-              <div className="border border-[#a9873f]/55 bg-[#f6f1e4] px-4 py-4">
-                <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-[#a9873f]">
-                  Thiết bị mới
-                </p>
-                <p className="mt-2 text-sm leading-relaxed text-[#24402f]">
-                  Nhập mã xác minh 6 số đã gửi tới email quản trị để tiếp tục đăng nhập.
-                </p>
-              </div>
+          <form onSubmit={handleInlineStaffLogin} className="mt-6 space-y-4">
+            <div>
+              <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
+                Tên đăng nhập hoặc Email nhân sự
+              </label>
               <input
                 required
-                autoComplete="one-time-code"
-                inputMode="numeric"
-                maxLength={6}
-                value={adminOtpCode}
-                onChange={(e) => setAdminOtpCode(e.target.value.replace(/[^0-9]/g, ""))}
-                placeholder="000000"
-                className="h-12 w-full border border-[#24402f] bg-[#f6f1e4] px-3 text-center text-lg font-semibold tracking-[0.35em] text-[#24402f] focus:outline-none rounded-none tabular-nums"
+                value={loginId}
+                onChange={(e) => setLoginId(e.target.value)}
+                placeholder="Nhập tên đăng nhập hoặc email nội bộ"
+                className="h-11 w-full border border-[#a9873f]/55 bg-[#f6f1e4] px-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
               />
-              <button
-                type="submit"
-                disabled={loginLoading || adminOtpCode.length !== 6}
-                className="h-11 w-full bg-[#24402f] text-xs font-medium uppercase tracking-[0.2em] text-[#ede4d0] transition hover:bg-[#1a3023] disabled:opacity-60 rounded-none"
-              >
-                {loginLoading ? "Đang xác minh..." : "Xác nhận & Đăng nhập"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAdminOtpRequired(false);
-                  setAdminOtpCode("");
-                }}
-                className="h-10 w-full border border-[#24402f]/30 text-xs text-[#24402f] hover:bg-[#24402f]/5 rounded-none"
-              >
-                Hủy và quay lại đăng nhập
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleInlineStaffLogin} className="mt-6 space-y-4">
-              <div>
-                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
-                  Tên đăng nhập hoặc Email nhân sự
-                </label>
-                <input
-                  required
-                  value={loginId}
-                  onChange={(e) => setLoginId(e.target.value)}
-                  placeholder="Nhập tên đăng nhập hoặc email nội bộ"
-                  className="h-11 w-full border border-[#a9873f]/55 bg-[#f6f1e4] px-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
-                />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
-                  Mật khẩu
-                </label>
-                <input
-                  required
-                  type="password"
-                  value={loginPw}
-                  onChange={(e) => setLoginPw(e.target.value)}
-                  placeholder="••••••••"
-                  className="h-11 w-full border border-[#a9873f]/55 bg-[#f6f1e4] px-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={loginLoading}
-                className="h-11 w-full bg-[#24402f] text-xs font-medium uppercase tracking-[0.2em] text-[#ede4d0] transition hover:bg-[#1a3023] disabled:opacity-60 rounded-none"
-              >
-                {loginLoading ? "Đang xác thực..." : "Đăng Nhập Vào Trang Quản Trị"}
-              </button>
-            </form>
-          )}
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
+                Mật khẩu
+              </label>
+              <input
+                required
+                type="password"
+                value={loginPw}
+                onChange={(e) => setLoginPw(e.target.value)}
+                placeholder="••••••••"
+                className="h-11 w-full border border-[#a9873f]/55 bg-[#f6f1e4] px-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loginLoading}
+              className="h-11 w-full bg-[#24402f] text-xs font-medium uppercase tracking-[0.2em] text-[#ede4d0] transition hover:bg-[#1a3023] disabled:opacity-60 rounded-none"
+            >
+              {loginLoading ? "Đang xác thực..." : "Đăng Nhập Vào Trang Quản Trị"}
+            </button>
+          </form>
 
           <div className="mt-6 flex items-center justify-between border-t border-[#24402f]/15 pt-4 text-xs text-[#24402f]/75">
             <Link

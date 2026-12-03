@@ -2,12 +2,18 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { oauthOrOtpLogin } from "@/db/store";
 import { sessionCookieOptions, signSessionToken } from "@/lib/auth";
-import { verifyOtpChallenge } from "@/lib/services/auth-otp.service";
+import {
+  checkQuickOtpPolicyForTarget,
+  normalizeVnPhoneToLocal,
+  verifyFirebasePhoneIdToken,
+  verifyOtpChallenge,
+} from "@/lib/services/auth-otp.service";
 
 const schema = z.object({
   channel: z.enum(["sms", "email"]),
-  target: z.string().trim().min(5),
-  code: z.string().trim().length(6, "Mã OTP phải gồm đúng 6 chữ số."),
+  target: z.string().trim().min(3),
+  code: z.string().trim().optional(),
+  firebaseIdToken: z.string().trim().optional(),
   fullName: z.string().trim().optional(),
 });
 
@@ -17,26 +23,58 @@ export async function POST(req: Request) {
     const parsed = schema.safeParse(raw);
     if (!parsed.success) {
       return NextResponse.json(
-        { message: parsed.error.issues[0]?.message ?? "Mã OTP chưa hợp lệ." },
+        { message: parsed.error.issues[0]?.message ?? "Thông tin xác thực chưa hợp lệ." },
         { status: 400 },
       );
     }
 
-    const check = await verifyOtpChallenge({
-      channel: parsed.data.channel,
-      target: parsed.data.target,
-      code: parsed.data.code,
-    });
-    if (!check.ok) {
+    // Chặn tuyệt đối tài khoản nhân sự/điều hành ở endpoint OTP Nhanh
+    const policy = await checkQuickOtpPolicyForTarget(parsed.data.target);
+    if (policy.blocked) {
       return NextResponse.json(
-        { message: check.reason || "Mã OTP không chính xác." },
-        { status: 401 },
+        {
+          blockedByPolicy: true,
+          message: policy.message,
+        },
+        { status: 403 },
       );
+    }
+
+    let resolvedIdentifier = parsed.data.target;
+
+    if (parsed.data.channel === "sms" && parsed.data.firebaseIdToken) {
+      const verified = await verifyFirebasePhoneIdToken({
+        idToken: parsed.data.firebaseIdToken,
+        expectedPhone: parsed.data.target,
+      });
+      if (!verified.ok) {
+        return NextResponse.json({ message: verified.reason }, { status: 401 });
+      }
+      resolvedIdentifier = verified.phoneNumber;
+    } else {
+      const code = parsed.data.code?.trim() || "";
+      if (code.length !== 6) {
+        return NextResponse.json({ message: "Mã OTP phải gồm đúng 6 chữ số." }, { status: 400 });
+      }
+      const check = await verifyOtpChallenge({
+        channel: parsed.data.channel,
+        target: parsed.data.target,
+        code,
+      });
+      if (!check.ok) {
+        return NextResponse.json(
+          { message: check.reason || "Mã OTP không chính xác." },
+          { status: 401 },
+        );
+      }
+      if (parsed.data.channel === "sms") {
+        resolvedIdentifier = normalizeVnPhoneToLocal(parsed.data.target);
+      }
     }
 
     const user = await oauthOrOtpLogin({
       provider: parsed.data.channel === "sms" ? "phone" : "email_otp",
-      identifier: parsed.data.target,
+      identifier: resolvedIdentifier,
       ...(parsed.data.fullName ? { fullName: parsed.data.fullName } : {}),
     });
 

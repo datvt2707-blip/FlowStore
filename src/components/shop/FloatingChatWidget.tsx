@@ -7,8 +7,19 @@ import { usePathname } from "next/navigation";
 import Markdown from "react-markdown";
 import QRCode from "qrcode";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
-import { ExternalLink, MapPin, MessageCircle, QrCode, Send, Sparkles, X } from "lucide-react";
+import {
+  ExternalLink,
+  MapPin,
+  MessageCircle,
+  QrCode,
+  Send,
+  ShoppingBag,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
 import { useCart } from "@/lib/cart";
+import { formatVnd, type Product } from "@/lib/data";
 import mascotHuongLy from "@/assets/mascot-huongly.png";
 import mascotHuongLyWave from "@/assets/mascot-huongly-wave.png";
 import mascotHuongLyInvite from "@/assets/mascot-huongly-invite.png";
@@ -23,10 +34,22 @@ type ProductContext = {
   categoryName?: string;
 };
 
+type ChatProductCard = {
+  id: string;
+  slug: string;
+  name: string;
+  price: number;
+  image: string;
+  categoryName: string;
+  species: string[];
+  desc: string;
+};
+
 type ChatMessage = {
   id: string;
   sender: "user" | "bot";
   text: string;
+  products?: ChatProductCard[];
 };
 
 const HOTLINE_PHONE = "0964 851 720";
@@ -51,9 +74,21 @@ const QUICK_PROMPTS = [
   },
 ];
 
+function toCartProduct(card: ChatProductCard): Product {
+  return {
+    id: card.id,
+    name: card.name,
+    category: (card.categoryName || "Hoa bó") as Product["category"],
+    species: (card.species?.length ? card.species : ["Hoa hồng"]) as Product["species"],
+    price: card.price,
+    image: card.image,
+    desc: card.desc || card.name,
+  };
+}
+
 export function FloatingChatWidget() {
   const pathname = usePathname();
-  const { lines, subtotal, open: cartOpen } = useCart();
+  const { add, lines, subtotal, open: cartOpen } = useCart();
   const prefersReducedMotion = useReducedMotion();
 
   const [open, setOpen] = useState(false);
@@ -76,7 +111,6 @@ export function FloatingChatWidget() {
     botLabel: "Zalo Hương Ly Phố Cổ",
   });
 
-  // Tab 1: AI Florist Assistant Messages
   const [assistantMsgs, setAssistantMsgs] = useState<ChatMessage[]>([
     {
       id: "init-a",
@@ -85,7 +119,6 @@ export function FloatingChatWidget() {
     },
   ]);
 
-  // Tab 3: Zalo Bot Order Lookup Messages
   const [zaloBotMsgs, setZaloBotMsgs] = useState<ChatMessage[]>([
     {
       id: "init-z",
@@ -97,7 +130,6 @@ export function FloatingChatWidget() {
   const [inputText, setInputText] = useState("");
   const [sending, setSending] = useState(false);
 
-  // Subtle proactive speech bubble after 4.5s on page
   useEffect(() => {
     if (open || proactiveDismissed || pathname?.startsWith("/admin")) return;
     const timer = setTimeout(() => {
@@ -106,7 +138,6 @@ export function FloatingChatWidget() {
     return () => clearTimeout(timer);
   }, [open, proactiveDismissed, pathname]);
 
-  // Natural periodic waving animation burst every ~9.5s (idle -> 2.6s wave -> idle)
   useEffect(() => {
     if (open || hovered || prefersReducedMotion || pathname?.startsWith("/admin")) {
       setWaveBurst(false);
@@ -132,7 +163,6 @@ export function FloatingChatWidget() {
     };
   }, [open, hovered, prefersReducedMotion, pathname]);
 
-  // Fetch active Zalo link/mode from server (.env ACTIVE_ZALO_MODE)
   useEffect(() => {
     let active = true;
     fetch("/api/zalo-link", { cache: "no-store" })
@@ -152,7 +182,6 @@ export function FloatingChatWidget() {
     };
   }, []);
 
-  // Generate Zalo direct QR for desktop users
   useEffect(() => {
     QRCode.toDataURL(zaloInfo.qrPayload || ZALO_LINK, {
       width: 200,
@@ -163,7 +192,6 @@ export function FloatingChatWidget() {
       .catch(() => {});
   }, [zaloInfo.qrPayload]);
 
-  // Listen for ProductDetailClient deep-link consultation event (T7)
   useEffect(() => {
     function handleOpenChat(ev: Event) {
       const custom = ev as CustomEvent<{ product?: ProductContext }>;
@@ -187,7 +215,6 @@ export function FloatingChatWidget() {
     return () => window.removeEventListener("huongly:open-chat", handleOpenChat);
   }, []);
 
-  // Hide completely in /admin or whenever CartSheet drawer is open
   if (pathname?.startsWith("/admin") || (cartOpen && !open)) {
     return null;
   }
@@ -196,6 +223,14 @@ export function FloatingChatWidget() {
     const clean = rawText.trim();
     const activeTab = forceTab ?? tab;
     if (!clean || sending || activeTab === "zalo_direct") return;
+
+    const historySnapshot =
+      activeTab === "assistant"
+        ? assistantMsgs
+            .filter((m) => m.id !== "init-a")
+            .slice(-6)
+            .map((m) => ({ role: m.sender, text: m.text }))
+        : undefined;
 
     const newMsg: ChatMessage = { id: `u-${Date.now()}`, sender: "user", text: clean };
     if (activeTab === "assistant") {
@@ -230,15 +265,18 @@ export function FloatingChatWidget() {
           tab: activeTab,
           message: clean,
           sessionKey,
+          ...(historySnapshot && historySnapshot.length > 0 ? { history: historySnapshot } : {}),
           ...(activeTab === "assistant" && productContext ? { productContext } : {}),
           ...(pageContextPayload ? { pageContext: pageContextPayload } : {}),
         }),
       });
       const data = await res.json();
+      const cards = Array.isArray(data.products) ? (data.products as ChatProductCard[]) : undefined;
       const botMsg: ChatMessage = {
         id: `b-${Date.now()}`,
         sender: "bot",
         text: data.reply || "Xin lỗi, vui lòng gọi trực tiếp 0964 851 720 để được hỗ trợ ngay.",
+        ...(cards && cards.length > 0 ? { products: cards } : {}),
       };
       if (activeTab === "assistant") {
         setAssistantMsgs((prev) => [...prev, botMsg]);
@@ -282,7 +320,7 @@ export function FloatingChatWidget() {
         : "Chào bạn, tìm hoa cùng Ly nha!";
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 sm:bottom-5 sm:right-5">
+    <div className="fixed bottom-3 right-3 z-50 sm:bottom-5 sm:right-5">
       {!open ? (
         <div
           className="relative flex flex-col items-end"
@@ -295,7 +333,7 @@ export function FloatingChatWidget() {
             }
           }}
         >
-          {/* Interactive Manga / Editorial Speech Bubble */}
+          {/* Interactive Speech Bubble constrained safely on mobile */}
           <AnimatePresence>
             {showBubble && (
               <motion.div
@@ -303,8 +341,8 @@ export function FloatingChatWidget() {
                 animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
                 exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.96 }}
                 transition={{ duration: 0.22 }}
-                className={`relative mb-2 mr-1 border border-[#a9873f] bg-[#f6f1e4] px-3 py-2.5 text-left text-[11px] leading-snug text-[#24402f] shadow-xl rounded-none transition-[width] duration-200 ${
-                  hovered ? "w-64" : "w-56"
+                className={`relative mb-2 mr-1 max-w-[calc(100vw-24px)] border border-[#a9873f] bg-[#f6f1e4] px-3 py-2 text-left text-[11px] leading-snug text-[#24402f] shadow-xl rounded-none transition-[width] duration-200 ${
+                  hovered ? "w-64" : "w-52 sm:w-56"
                 }`}
               >
                 <button
@@ -347,24 +385,22 @@ export function FloatingChatWidget() {
                     </button>
                   </div>
                 )}
-                {/* Sharp editorial speech tail */}
                 <span
                   aria-hidden="true"
-                  className="absolute -bottom-1.5 right-7 h-3 w-3 rotate-45 border-b border-r border-[#a9873f] bg-[#f6f1e4]"
+                  className="absolute -bottom-1.5 right-6 h-3 w-3 rotate-45 border-b border-r border-[#a9873f] bg-[#f6f1e4]"
                 />
               </motion.div>
             )}
           </AnimatePresence>
 
-          {/* Animated Multi-Pose Full-Body Ao Dai Mascot + Label Trigger */}
+          {/* Animated Ao Dai Mascot + Label Trigger */}
           <button
             type="button"
             onClick={() => setOpen(true)}
             aria-label="Mở hộp thoại tư vấn Hương Ly"
             className="group flex flex-col items-end focus:outline-none"
           >
-            <div className="relative -mb-2 mr-2">
-              {/* Warm Golden Aura Glow on Hover / Wave */}
+            <div className="relative -mb-1.5 mr-1.5 sm:-mb-2 sm:mr-2">
               <motion.div
                 aria-hidden="true"
                 animate={
@@ -380,7 +416,6 @@ export function FloatingChatWidget() {
                 className="pointer-events-none absolute inset-x-1 bottom-2 top-3 -z-10 bg-[radial-gradient(circle,rgba(246,211,139,0.55)_0%,rgba(169,135,63,0.18)_48%,transparent_75%)] blur-md"
               />
 
-              {/* Floating Botanical Sparkles during Wave or Hover */}
               <AnimatePresence>
                 {!prefersReducedMotion && (waveBurst || hovered) && (
                   <motion.span
@@ -394,7 +429,7 @@ export function FloatingChatWidget() {
                     transition={{ duration: 1.8, repeat: hovered ? Infinity : 1 }}
                     className="pointer-events-none absolute -left-2 top-3 z-20 text-[#f6d38b] drop-shadow-[0_2px_6px_rgba(24,44,32,0.7)]"
                   >
-                    <Sparkles size={15} />
+                    <Sparkles size={14} />
                   </motion.span>
                 )}
               </AnimatePresence>
@@ -422,7 +457,7 @@ export function FloatingChatWidget() {
                         ? { duration: 1.35, repeat: 1, ease: "easeInOut" }
                         : { duration: 4.4, repeat: Infinity, ease: "easeInOut" }
                 }
-                className="pointer-events-none relative h-36 w-20 origin-bottom sm:h-44 sm:w-24"
+                className="pointer-events-none relative h-24 w-14 origin-bottom sm:h-44 sm:w-24"
               >
                 <Image
                   src={mascotHuongLy}
@@ -455,7 +490,7 @@ export function FloatingChatWidget() {
             </div>
 
             <span
-              className={`flex items-center gap-2 border px-3.5 py-2.5 text-xs font-medium uppercase tracking-wider text-[#ede4d0] shadow-xl transition rounded-none ${
+              className={`flex items-center gap-1.5 border px-2.5 py-2 text-[11px] font-medium uppercase tracking-wider text-[#ede4d0] shadow-xl transition rounded-none sm:gap-2 sm:px-3.5 sm:py-2.5 sm:text-xs ${
                 hovered
                   ? "border-[#f6d38b] bg-[#1a3023] shadow-[0_0_20px_rgba(246,211,139,0.4)]"
                   : waveBurst
@@ -469,17 +504,17 @@ export function FloatingChatWidget() {
                 )}
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-[#a9873f]" />
               </span>
-              <MessageCircle size={15} className="text-[#a9873f]" />
+              <MessageCircle size={14} className="text-[#a9873f]" />
               <span>Tư Vấn Hương Ly</span>
             </span>
           </button>
         </div>
       ) : (
-        <div className="flex h-[545px] w-[370px] max-w-[calc(100vw-28px)] flex-col border border-[#a9873f] bg-[#ede4d0] text-[#24402f] shadow-2xl rounded-none">
+        <div className="flex h-[min(545px,78dvh)] w-[min(370px,calc(100vw-24px))] flex-col border border-[#a9873f] bg-[#ede4d0] text-[#24402f] shadow-2xl rounded-none">
           {/* Header with Mascot Avatar */}
-          <div className="flex items-center justify-between border-b border-[#a9873f]/50 bg-[#24402f] px-4 py-3 text-[#ede4d0] rounded-none">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-[#a9873f] bg-[#f6f1e4]">
+          <div className="flex items-center justify-between border-b border-[#a9873f]/50 bg-[#24402f] px-3.5 py-2.5 text-[#ede4d0] sm:px-4 sm:py-3 rounded-none">
+            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+              <div className="h-9 w-9 shrink-0 overflow-hidden rounded-full border border-[#a9873f] bg-[#f6f1e4] sm:h-10 sm:w-10">
                 <Image
                   src={mascotHuongLy}
                   alt="Trợ lý Hương Ly"
@@ -487,24 +522,26 @@ export function FloatingChatWidget() {
                   className="h-full w-full scale-125 object-cover object-top"
                 />
               </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-[0.2em] text-[#a9873f]">
+              <div className="min-w-0">
+                <p className="truncate text-[10px] uppercase tracking-[0.18em] text-[#a9873f]">
                   Hương Ly Phố Cổ · {zaloInfo.phone}
                 </p>
-                <p className="font-display text-lg leading-tight">Hỗ Trợ Khách Hàng</p>
+                <p className="truncate font-display text-base leading-tight sm:text-lg">
+                  Hỗ Trợ Khách Hàng
+                </p>
               </div>
             </div>
             <button
               type="button"
               aria-label="Đóng hộp chat"
               onClick={() => setOpen(false)}
-              className="grid h-8 w-8 place-items-center border border-[#a9873f]/40 text-[#ede4d0] hover:bg-[#a9873f] hover:text-[#182c20] rounded-none"
+              className="grid h-8 w-8 shrink-0 place-items-center border border-[#a9873f]/40 text-[#ede4d0] hover:bg-[#a9873f] hover:text-[#182c20] rounded-none"
             >
               <X size={15} />
             </button>
           </div>
 
-          {/* 3-Tab Switcher (T8) */}
+          {/* 3-Tab Switcher */}
           <div className="grid grid-cols-3 border-b border-[#a9873f]/40 bg-[#e3d8c1] text-[10px] font-medium rounded-none">
             {[
               { key: "assistant", label: "Trợ Lý Shop" },
@@ -515,7 +552,7 @@ export function FloatingChatWidget() {
                 key={item.key}
                 type="button"
                 onClick={() => setTab(item.key as ChatTab)}
-                className={`border-r last:border-r-0 border-[#a9873f]/30 px-2 py-2.5 text-center transition rounded-none ${
+                className={`border-r last:border-r-0 border-[#a9873f]/30 px-1.5 py-2.5 text-center transition rounded-none ${
                   tab === item.key
                     ? "bg-[#24402f] text-[#ede4d0]"
                     : "text-[#24402f] hover:bg-[#24402f]/10"
@@ -528,7 +565,7 @@ export function FloatingChatWidget() {
 
           {/* Content Area */}
           {tab === "zalo_direct" ? (
-            <div className="flex flex-1 flex-col items-center justify-center p-5 text-center">
+            <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto p-5 text-center">
               <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#24402f]">
                 <QrCode size={14} className="text-[#a9873f]" /> Kết nối trực tiếp chủ tiệm
               </p>
@@ -542,7 +579,7 @@ export function FloatingChatWidget() {
                   <img
                     src={zaloQrUrl}
                     alt="Mã QR Zalo chủ tiệm Hương Ly 0964 851 720"
-                    className="h-40 w-40 object-contain rounded-none"
+                    className="h-36 w-36 object-contain sm:h-40 sm:w-40 rounded-none"
                   />
                 </div>
               )}
@@ -589,7 +626,7 @@ export function FloatingChatWidget() {
                 <div className="flex items-center justify-between border-b border-[#a9873f]/30 bg-[#f6f1e4] px-3 py-2 text-[11px] rounded-none">
                   <span className="flex items-center gap-1.5 text-[#24402f]/80">
                     <MapPin size={12} className="text-[#a9873f]" />
-                    Hoặc mở bản đồ hành trình đầy đủ:
+                    Hoặc mở bản đồ hành trình:
                   </span>
                   <Link
                     href="/tracuu"
@@ -601,14 +638,14 @@ export function FloatingChatWidget() {
                 </div>
               )}
 
-              <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5 text-xs">
+              <div className="flex-1 space-y-2.5 overflow-y-auto p-3 text-xs sm:p-3.5">
                 {activeMessages.map((m) => (
                   <div
                     key={m.id}
-                    className={`flex ${m.sender === "user" ? "justify-end" : "justify-start"}`}
+                    className={`flex flex-col ${m.sender === "user" ? "items-end" : "items-start"}`}
                   >
                     <div
-                      className={`max-w-[85%] border px-3 py-2 leading-relaxed rounded-none ${
+                      className={`max-w-[90%] border px-3 py-2 leading-relaxed rounded-none ${
                         m.sender === "user"
                           ? "whitespace-pre-wrap border-[#24402f] bg-[#24402f] text-[#ede4d0]"
                           : "border-[#a9873f]/45 bg-[#f6f1e4] text-[#24402f]"
@@ -653,6 +690,55 @@ export function FloatingChatWidget() {
                         </div>
                       )}
                     </div>
+
+                    {/* Real Product Suggestion Cards attached from DB */}
+                    {m.sender === "bot" && m.products && m.products.length > 0 && (
+                      <div className="mt-2 w-[94%] space-y-1.5">
+                        {m.products.map((prod) => (
+                          <div
+                            key={prod.id}
+                            className="flex items-center gap-2.5 border border-[#a9873f]/50 bg-[#f6f1e4] p-2 rounded-none"
+                          >
+                            <img
+                              src={prod.image}
+                              alt={prod.name}
+                              className="h-14 w-14 shrink-0 border border-[#a9873f]/30 object-cover rounded-none"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <Link
+                                href={`/sanpham/${prod.slug}`}
+                                onClick={() => setOpen(false)}
+                                className="block truncate text-xs font-semibold text-[#24402f] hover:text-[#a9873f]"
+                              >
+                                {prod.name}
+                              </Link>
+                              <p className="mt-0.5 text-[11px] font-semibold tabular-nums text-[#8f2f29]">
+                                {formatVnd(prod.price)}
+                              </p>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    add(toCartProduct(prod), 1, false);
+                                    toast.success(`Đã thêm "${prod.name}" vào giỏ hoa.`);
+                                  }}
+                                  className="inline-flex items-center gap-1 bg-[#24402f] px-2 py-1 text-[10px] font-medium text-[#ede4d0] transition hover:bg-[#1a3023] rounded-none"
+                                >
+                                  <ShoppingBag size={11} /> Thêm vào giỏ
+                                </button>
+                                <Link
+                                  href={`/sanpham/${prod.slug}`}
+                                  onClick={() => setOpen(false)}
+                                  className="border border-[#24402f]/35 bg-[#ede4d0] px-2 py-1 text-[10px] font-medium text-[#24402f] transition hover:border-[#24402f] rounded-none"
+                                >
+                                  Xem chi tiết →
+                                </Link>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
                 {sending && (
@@ -662,7 +748,6 @@ export function FloatingChatWidget() {
                 )}
               </div>
 
-              {/* 3 Quick Prompts in Assistant Tab */}
               {tab === "assistant" && (
                 <div className="flex flex-wrap gap-1.5 border-t border-[#a9873f]/30 bg-[#e3d8c1]/65 px-2.5 py-2 rounded-none">
                   {QUICK_PROMPTS.map((q) => (

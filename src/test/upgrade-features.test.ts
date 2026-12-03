@@ -313,3 +313,119 @@ describe("T4 Configurable Delivery Zones (Province -> District -> Wards)", () =>
     expect(deleted).toBe(true);
   });
 });
+
+describe("C2 Auth Policy, Dual-Stream Email, VietQR Bank & AI Product Cards", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    resetEmailDailyUsageMemory();
+  });
+
+  it("tách riêng luồng ACTIVE_EMAIL_PROVIDER_ORDER_STATUS và ACTIVE_EMAIL_PROVIDER_OTP_EMAIL + hỗ trợ Mailgun/Mailjet", async () => {
+    vi.stubEnv("ACTIVE_EMAIL_PROVIDER_ORDER_STATUS", "mailjet,resend");
+    vi.stubEnv("ACTIVE_EMAIL_PROVIDER_OTP_EMAIL", "mailgun");
+    vi.stubEnv("MAILJET_API_KEY", "mj_key");
+    vi.stubEnv("MAILJET_SECRET_KEY", "mj_secret");
+    vi.stubEnv("MAILGUN_API_KEY", "mg_key");
+    vi.stubEnv("MAILGUN_DOMAIN", "mg.shophuongly.id.vn");
+
+    expect(getEmailProviderChain("order_status")).toEqual(["mailjet", "resend"]);
+    expect(getEmailProviderChain("otp")).toEqual(["mailgun"]);
+    expect(getActiveEmailProvider("otp")).toBe("mailgun");
+
+    const calledUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        calledUrls.push(String(input));
+        return new Response(JSON.stringify({ id: "ok" }), { status: 200 });
+      }),
+    );
+
+    const orderMail = await sendTransactionalEmail({
+      to: "khach@example.vn",
+      subject: "Xác nhận đơn",
+      html: "<p>Đơn hoa</p>",
+      stream: "order_status",
+    });
+    expect(orderMail.ok).toBe(true);
+    expect(orderMail.provider).toBe("mailjet");
+
+    const otpMail = await sendTransactionalEmail({
+      to: "khach@example.vn",
+      subject: "OTP",
+      html: "<p>OTP</p>",
+      stream: "otp",
+    });
+    expect(otpMail.ok).toBe(true);
+    expect(otpMail.provider).toBe("mailgun");
+    expect(calledUrls.some((u) => u.includes("api.mailjet.com/v3.1/send"))).toBe(true);
+    expect(calledUrls.some((u) => u.includes("mg.shophuongly.id.vn/messages"))).toBe(true);
+  });
+
+  it("giải mã đúng mọi mã ngân hàng VietQR (TCB -> 970407 Techcombank, VCB -> 970436 Vietcombank)", async () => {
+    const { resolveVietQrBank } = await import("@/lib/services/payment.service");
+    expect(resolveVietQrBank("TCB")).toEqual({ bin: "970407", shortName: "Techcombank" });
+    expect(resolveVietQrBank("VCB")).toEqual({ bin: "970436", shortName: "Vietcombank" });
+    expect(resolveVietQrBank("970415")).toEqual({ bin: "970415", shortName: "VietinBank" });
+
+    vi.stubEnv("VIETQR_BANK_ID", "TCB");
+    const qr = await createDynamicPaymentQr({
+      orderCode: "HL778899",
+      amount: 450000,
+      preferredProvider: "vietqr",
+    });
+    expect(qr.bankName).toBe("Techcombank");
+    expect(qr.providerLabel).toContain("Techcombank");
+  });
+
+  it("chặn tài khoản nhân sự/quản trị ở OTP Nhanh (không trừ quota) và trừ quota 10 SMS/ngày với khách hàng", async () => {
+    const { sendOtpChallenge, getOtpQuotaStatus } = await import("@/lib/services/auth-otp.service");
+    vi.stubEnv("FIREBASE_SMS_DAILY_LIMIT", "2");
+
+    // Nhập username quản lý trong tab OTP Nhanh -> bị chặn 403, quota vẫn còn nguyên 2/2
+    const blocked = await sendOtpChallenge({ channel: "sms", target: "quanly" });
+    expect(blocked.ok).toBe(false);
+    expect(blocked.blockedByPolicy).toBe(true);
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.message).toContain("quanly");
+
+    const statusAfterBlocked = await getOtpQuotaStatus();
+    expect(statusAfterBlocked.sms.remaining).toBe(2);
+
+    // Khách hàng gửi SMS OTP -> trừ dần 2 -> 1 -> 0 -> lần 3 bị chặn 429
+    const r1 = await sendOtpChallenge({ channel: "sms", target: "0912345678" });
+    expect(r1.ok).toBe(true);
+    expect(r1.quota?.sms.remaining).toBe(1);
+
+    const r2 = await sendOtpChallenge({ channel: "sms", target: "0988112233" });
+    expect(r2.ok).toBe(true);
+    expect(r2.quota?.sms.remaining).toBe(0);
+
+    const r3 = await sendOtpChallenge({ channel: "sms", target: "0977554433" });
+    expect(r3.ok).toBe(false);
+    expect(r3.quotaExhausted).toBe(true);
+    expect(r3.statusCode).toBe(429);
+  });
+
+  it("ký và xác thực token 2FA cho super_admin + chatbot fallback trả về thẻ sản phẩm thật", async () => {
+    const { signAdmin2faToken, verifyAdmin2faToken } = await import("@/lib/auth");
+    const token = await signAdmin2faToken({
+      userId: "user-admin-1",
+      email: "admin@huongly.vn",
+      username: "huongly.founder",
+    });
+    const payload = await verifyAdmin2faToken(token);
+    expect(payload?.userId).toBe("user-admin-1");
+    expect(payload?.purpose).toBe("admin_2fa");
+
+    const chatRes = await askFloristAssistant({
+      message: "Tư vấn bó hoa tặng sinh nhật mẹ tầm 800k",
+      sessionKey: "test-cards-session",
+    });
+    expect(chatRes.products).toBeDefined();
+    expect(chatRes.products!.length).toBeGreaterThan(0);
+    expect(chatRes.products![0]!.slug).toBeTruthy();
+    expect(chatRes.products![0]!.price).toBeLessThanOrEqual(800000);
+  });
+});

@@ -1,21 +1,20 @@
 import { NextResponse } from "next/server";
-import { authenticateUser, isAdminTrustedDevice } from "@/db/store";
-import {
-  ADMIN_PENDING_COOKIE_NAME,
-  getAdminDeviceFingerprint,
-  sessionCookieOptions,
-  signAdminPendingToken,
-  signSessionToken,
-} from "@/lib/auth";
-import { isStaffRole } from "@/lib/rbac";
-import { sendAdminOtpChallenge } from "@/lib/services/auth-otp.service";
+import { authenticateUser } from "@/db/store";
+import { sessionCookieOptions, signAdmin2faToken, signSessionToken } from "@/lib/auth";
+import { sendOtpChallenge } from "@/lib/services/auth-otp.service";
+
+function maskEmailAddress(email: string): string {
+  const [local, domain] = email.split("@");
+  if (!local || !domain) return "***";
+  const prefix = local.slice(0, Math.min(2, local.length));
+  return `${prefix}***@${domain}`;
+}
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
     const identifier = String(body?.identifier ?? "");
     const password = String(body?.password ?? "");
-    const deviceId = String(body?.deviceId ?? "").trim();
 
     if (!identifier.trim() || !password) {
       return NextResponse.json(
@@ -38,34 +37,37 @@ export async function POST(req: Request) {
       );
     }
 
-    if (isStaffRole(user.role)) {
-      const fingerprint = getAdminDeviceFingerprint(req, deviceId);
-      const trusted = await isAdminTrustedDevice(user.id, fingerprint);
-      if (!trusted) {
-        const challenge = await sendAdminOtpChallenge({ email: user.email });
-        if (!challenge.ok) {
-          return NextResponse.json({ message: challenge.message }, { status: 503 });
-        }
-        const pendingToken = await signAdminPendingToken({
-          userId: user.id,
-          email: user.email,
-          fingerprint,
-        });
-        const res = NextResponse.json(
+    // Bảo vệ 2 lớp cho Chủ Sáng Lập (super_admin): mật khẩu đúng -> gửi Email OTP -> xác thực Bước 2 mới cấp JWT cookie
+    if (user.role === "super_admin") {
+      const challengeToken = await signAdmin2faToken({
+        userId: user.id,
+        email: user.email,
+        username: user.username,
+      });
+      const otpResult = await sendOtpChallenge({
+        channel: "email",
+        target: user.email,
+        bypassStaffCheck: true,
+        bypassDailyQuota: true,
+      });
+      if (!otpResult.ok) {
+        return NextResponse.json(
           {
-            requireAdminOtp: true,
-            emailMasked: challenge.message,
+            message:
+              otpResult.message ||
+              "Không thể gửi mã OTP xác thực 2 lớp tới email quản trị lúc này.",
           },
-          { status: 202 },
+          { status: otpResult.statusCode ?? 502 },
         );
-        res.cookies.set({
-          ...sessionCookieOptions(req),
-          name: ADMIN_PENDING_COOKIE_NAME,
-          value: pendingToken,
-          maxAge: 10 * 60,
-        });
-        return res;
       }
+      const maskedEmail = maskEmailAddress(user.email);
+      return NextResponse.json({
+        requiresEmailOtp: true,
+        challengeToken,
+        maskedEmail,
+        ...(otpResult.sandboxCodeHint ? { sandboxCodeHint: otpResult.sandboxCodeHint } : {}),
+        message: `Đã kiểm tra mật khẩu. Vui lòng nhập mã OTP 6 chữ số đã gửi về ${maskedEmail} để hoàn tất đăng nhập.`,
+      });
     }
 
     const token = await signSessionToken({

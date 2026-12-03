@@ -4,7 +4,9 @@ import { sendOtpChallenge } from "@/lib/services/auth-otp.service";
 
 const schema = z.object({
   channel: z.enum(["sms", "email"]),
-  target: z.string().trim().min(5, "Vui lòng nhập số điện thoại hoặc email hợp lệ."),
+  target: z.string().trim().min(3, "Vui lòng nhập số điện thoại, email hoặc tên tài khoản."),
+  preflightOnly: z.boolean().optional(),
+  recordSmsDispatch: z.boolean().optional(),
 });
 
 export async function POST(req: Request) {
@@ -18,6 +20,26 @@ export async function POST(req: Request) {
       );
     }
 
+    const result = await sendOtpChallenge({
+      channel: parsed.data.channel,
+      target: parsed.data.target,
+      ...(parsed.data.preflightOnly !== undefined
+        ? { preflightOnly: parsed.data.preflightOnly }
+        : {}),
+      ...(parsed.data.recordSmsDispatch !== undefined
+        ? { recordSmsDispatch: parsed.data.recordSmsDispatch }
+        : {}),
+    });
+
+    if (result.blockedByPolicy) {
+      return NextResponse.json(result, { status: 403 });
+    }
+
+    if (!result.ok) {
+      return NextResponse.json(result, { status: result.statusCode ?? 400 });
+    }
+
+    // Validate target format strictly for allowed customer accounts when not pre-blocked as staff
     if (parsed.data.channel === "email" && !parsed.data.target.includes("@")) {
       return NextResponse.json({ message: "Email chưa đúng định dạng." }, { status: 400 });
     }
@@ -28,7 +50,6 @@ export async function POST(req: Request) {
       );
     }
 
-    const result = await sendOtpChallenge(parsed.data);
     return NextResponse.json(result);
   } catch {
     return NextResponse.json({ message: "Chưa gửi được mã OTP lúc này." }, { status: 500 });

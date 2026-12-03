@@ -97,16 +97,18 @@ export function SiteHeader() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-md">
-      <div className="bg-primary/90 px-3 py-1.5 text-center text-xs text-primary-foreground">
-        <span>Hoa cắt mỗi sáng. Đặt trước 15 giờ, giao nội thành · Hotline 0964 851 720</span>
-        <span className="ml-3 inline-flex items-center gap-2 border-l border-primary-foreground/30 pl-3 sm:hidden">
-          <Link href="/dangnhap" className="underline underline-offset-2">
-            Đăng nhập
-          </Link>
-        </span>
+      <div className="bg-primary/90 px-3 py-1.5 text-center text-[11px] leading-snug text-primary-foreground sm:text-xs">
+        <span>Hoa cắt mỗi sáng. Đặt trước 15 giờ, giao nội thành · 0964 851 720</span>
+        {!user && (
+          <span className="ml-2 inline-flex items-center border-l border-primary-foreground/30 pl-2 sm:hidden">
+            <Link href="/dangnhap" className="font-medium underline underline-offset-2">
+              Đăng nhập
+            </Link>
+          </span>
+        )}
       </div>
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-3 py-4 sm:px-6">
-        <Link href="/" aria-label="Hương Ly — Trang chủ" className="shrink-0">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6 sm:py-4">
+        <Link href="/" aria-label="Hương Ly — Trang chủ" className="min-w-0 shrink-0">
           <BrandLockup tone="dark" />
         </Link>
         <nav className="hidden gap-7 text-sm md:flex">

@@ -410,21 +410,9 @@ type OtpChallengeRecord = {
   createdAt: string;
 };
 
-type AdminTrustedDeviceRecord = {
-  id: string;
-  userId: string;
-  deviceFingerprint: string;
-  deviceName: string | null;
-  userAgent: string | null;
-  expiresAt: string;
-  lastUsedAt: string;
-  createdAt: string;
-};
-
 type MemoryStore = {
   users: UserRecord[];
   otpChallenges: OtpChallengeRecord[];
-  adminTrustedDevices: AdminTrustedDeviceRecord[];
   addresses: AddressRecord[];
   categories: CategoryRecord[];
   products: ProductRecord[];
@@ -1313,7 +1301,6 @@ function makeInitialStore(): MemoryStore {
   return {
     users,
     otpChallenges: [],
-    adminTrustedDevices: [],
     addresses: [
       {
         id: "addr-1",
@@ -1740,6 +1727,75 @@ export async function registerUser(input: {
   return { ok: true, user: newUser };
 }
 
+export function normalizePhoneVariants(raw: string): string[] {
+  const compact = raw.trim().replace(/[\s().-]+/g, "");
+  if (!compact) return [];
+  const digits = compact.replace(/[^0-9]/g, "");
+  const variants = new Set<string>([raw.trim(), compact]);
+  if (digits.startsWith("84") && digits.length >= 10) {
+    const local = `0${digits.slice(2)}`;
+    variants.add(local);
+    variants.add(`+84${digits.slice(2)}`);
+    variants.add(`84${digits.slice(2)}`);
+  } else if (digits.startsWith("0") && digits.length >= 9) {
+    variants.add(digits);
+    variants.add(`+84${digits.slice(1)}`);
+    variants.add(`84${digits.slice(1)}`);
+  } else if (digits.length >= 9) {
+    variants.add(digits);
+    variants.add(`0${digits}`);
+    variants.add(`+84${digits}`);
+  }
+  return Array.from(variants);
+}
+
+export function normalizeStoredVnPhone(raw: string): string {
+  const compact = raw.trim().replace(/[\s().-]+/g, "");
+  const digits = compact.replace(/[^0-9]/g, "");
+  if (digits.startsWith("84") && digits.length >= 10) {
+    return `0${digits.slice(2)}`;
+  }
+  if (digits.startsWith("0") && digits.length >= 9) {
+    return digits;
+  }
+  return compact;
+}
+
+export async function findUserByIdentifier(identifier: string): Promise<UserRecord | null> {
+  const trimmed = identifier.trim();
+  const clean = trimmed.toLowerCase();
+  if (!clean) return null;
+  const phoneVariants = normalizePhoneVariants(trimmed);
+
+  const dbUser = await tryDb(async (db) => {
+    const phoneChecks = phoneVariants.map((p) => eq(schema.users.phone, p));
+    const rows = await db
+      .select({ user: schema.users, roleName: schema.roles.name })
+      .from(schema.users)
+      .innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id))
+      .where(
+        or(
+          eq(sql`lower(${schema.users.email})`, clean),
+          eq(sql`lower(${schema.users.username})`, clean),
+          ...phoneChecks,
+        ),
+      )
+      .limit(1);
+    return rows[0] ? mapDbUserRow(rows[0]) : null;
+  });
+  if (dbUser) return dbUser;
+
+  const store = getMemoryStore();
+  return (
+    store.users.find((u) => {
+      if (u.email.toLowerCase() === clean || u.username.toLowerCase() === clean) return true;
+      if (!u.phone) return false;
+      const uVariants = normalizePhoneVariants(u.phone);
+      return phoneVariants.some((p) => uVariants.includes(p));
+    }) ?? null
+  );
+}
+
 export async function oauthOrOtpLogin(input: {
   provider: "google" | "facebook" | "phone" | "email_otp";
   identifier: string;
@@ -1748,7 +1804,10 @@ export async function oauthOrOtpLogin(input: {
 }): Promise<UserRecord> {
   const clean = input.identifier.trim().toLowerCase();
   const isPhone = input.provider === "phone";
-  const cleanPhone = input.identifier.trim().replace(/\s+/g, "");
+  const cleanPhone = isPhone
+    ? normalizeStoredVnPhone(input.identifier)
+    : input.identifier.trim().replace(/\s+/g, "");
+  const phoneVariants = isPhone ? normalizePhoneVariants(input.identifier) : [];
   const email = isPhone ? `${cleanPhone.replace(/[^0-9]/g, "")}@phone.huongly.vn` : clean;
   const fullName =
     input.fullName?.trim() ||
@@ -1761,7 +1820,9 @@ export async function oauthOrOtpLogin(input: {
       .from(schema.users)
       .innerJoin(schema.roles, eq(schema.users.roleId, schema.roles.id))
       .where(
-        isPhone ? eq(schema.users.phone, cleanPhone) : eq(sql`lower(${schema.users.email})`, email),
+        isPhone
+          ? or(...phoneVariants.map((p) => eq(schema.users.phone, p)))
+          : eq(sql`lower(${schema.users.email})`, email),
       )
       .limit(1);
     if (existing[0]) {
@@ -1835,9 +1896,14 @@ export async function oauthOrOtpLogin(input: {
   if (dbUser) return dbUser;
 
   const store = getMemoryStore();
-  const found = store.users.find((u) =>
-    isPhone ? u.phone?.replace(/\s+/g, "") === cleanPhone : u.email.toLowerCase() === email,
-  );
+  const found = store.users.find((u) => {
+    if (isPhone) {
+      if (!u.phone) return false;
+      const uVariants = normalizePhoneVariants(u.phone);
+      return phoneVariants.some((p) => uVariants.includes(p));
+    }
+    return u.email.toLowerCase() === email;
+  });
   if (found) {
     found.lastLoginAt = new Date().toISOString();
     if (input.fullName?.trim()) found.fullName = input.fullName.trim();
@@ -1934,6 +2000,10 @@ export async function verifyOtpChallengeRecord(input: {
   const hasRealEmailKeys = Boolean(
     process.env["BREVO_API_KEY"]?.trim() ||
     process.env["RESEND_API_KEY"]?.trim() ||
+    (process.env["MAILJET_API_KEY"]?.trim() && process.env["MAILJET_SECRET_KEY"]?.trim()) ||
+    process.env["SMTP2GO_API_KEY"]?.trim() ||
+    process.env["POSTMARK_SERVER_TOKEN"]?.trim() ||
+    (process.env["MAILGUN_API_KEY"]?.trim() && process.env["MAILGUN_DOMAIN"]?.trim()) ||
     process.env["SMTP_HOST"]?.trim(),
   );
   const allowSandboxFallback =
@@ -1990,90 +2060,6 @@ export async function verifyOtpChallengeRecord(input: {
   }
   store.otpChallenges = store.otpChallenges.filter((c) => c.id !== match.id);
   return { ok: true };
-}
-
-export async function isAdminTrustedDevice(
-  userId: string,
-  deviceFingerprint: string,
-): Promise<boolean> {
-  const dbResult = await tryDb(async (db) => {
-    const rows = await db
-      .select({ id: schema.adminTrustedDevices.id })
-      .from(schema.adminTrustedDevices)
-      .where(
-        and(
-          eq(schema.adminTrustedDevices.userId, userId),
-          eq(schema.adminTrustedDevices.deviceFingerprint, deviceFingerprint),
-          gte(schema.adminTrustedDevices.expiresAt, new Date()),
-        ),
-      )
-      .limit(1);
-    return rows.length > 0;
-  });
-  if (dbResult !== null) return dbResult;
-
-  const now = Date.now();
-  return getMemoryStore().adminTrustedDevices.some(
-    (device) =>
-      device.userId === userId &&
-      device.deviceFingerprint === deviceFingerprint &&
-      new Date(device.expiresAt).getTime() >= now,
-  );
-}
-
-export async function trustAdminDevice(input: {
-  userId: string;
-  deviceFingerprint: string;
-  deviceName?: string;
-  userAgent?: string;
-  ttlDays?: number;
-}): Promise<void> {
-  const expiresAt = new Date(Date.now() + (input.ttlDays ?? 30) * 24 * 60 * 60 * 1000);
-  const dbResult = await tryDb(async (db) => {
-    await db
-      .insert(schema.adminTrustedDevices)
-      .values({
-        userId: input.userId,
-        deviceFingerprint: input.deviceFingerprint,
-        deviceName: input.deviceName?.trim() || null,
-        userAgent: input.userAgent?.trim() || null,
-        expiresAt,
-        lastUsedAt: new Date(),
-      })
-      .onConflictDoUpdate({
-        target: [schema.adminTrustedDevices.userId, schema.adminTrustedDevices.deviceFingerprint],
-        set: {
-          deviceName: input.deviceName?.trim() || null,
-          userAgent: input.userAgent?.trim() || null,
-          expiresAt,
-          lastUsedAt: new Date(),
-        },
-      });
-  });
-  if (dbResult !== null) return;
-
-  const store = getMemoryStore();
-  const existing = store.adminTrustedDevices.find(
-    (device) =>
-      device.userId === input.userId && device.deviceFingerprint === input.deviceFingerprint,
-  );
-  if (existing) {
-    existing.deviceName = input.deviceName?.trim() || null;
-    existing.userAgent = input.userAgent?.trim() || null;
-    existing.expiresAt = expiresAt.toISOString();
-    existing.lastUsedAt = new Date().toISOString();
-  } else {
-    store.adminTrustedDevices.push({
-      id: crypto.randomUUID(),
-      userId: input.userId,
-      deviceFingerprint: input.deviceFingerprint,
-      deviceName: input.deviceName?.trim() || null,
-      userAgent: input.userAgent?.trim() || null,
-      expiresAt: expiresAt.toISOString(),
-      lastUsedAt: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
-    });
-  }
 }
 
 export async function getUserById(userId: string): Promise<UserRecord | null> {

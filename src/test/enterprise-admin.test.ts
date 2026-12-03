@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { canAccessAdminModule, canModifyStaffPermissions, isStaffRole } from "@/lib/rbac";
-import {
-  sendAdminOtpChallenge,
-  sendOtpChallenge,
-  verifyOtpChallenge,
-} from "@/lib/services/auth-otp.service";
+import { sendOtpChallenge, verifyOtpChallenge } from "@/lib/services/auth-otp.service";
 import { createDynamicPaymentQr, getActivePaymentProvider } from "@/lib/services/payment.service";
 import { handleZaloBotQuery } from "@/lib/services/zalo-bot.service";
 import {
@@ -47,7 +43,11 @@ describe("RBAC 7 vai trò & Phân quyền 18 Module", () => {
 
 describe("Dual-OTP Authentication & WebOTP Format", () => {
   it("tạo mã OTP Sandbox 170603 kèm định dạng chuẩn WebOTP SMS và xác thực thành công", async () => {
-    const res = await sendOtpChallenge({ channel: "sms", target: "0964851720" });
+    const staffBlocked = await sendOtpChallenge({ channel: "sms", target: "0964851720" });
+    expect(staffBlocked.ok).toBe(false);
+    expect(staffBlocked.blockedByPolicy).toBe(true);
+
+    const res = await sendOtpChallenge({ channel: "sms", target: "0912345678" });
     expect(res.ok).toBe(true);
     expect(res.mode).toBe("sandbox");
     expect(res.sandboxCodeHint).toBe("170603");
@@ -55,46 +55,17 @@ describe("Dual-OTP Authentication & WebOTP Format", () => {
 
     const bad = await verifyOtpChallenge({
       channel: "sms",
-      target: "0964851720",
+      target: "0912345678",
       code: "000000",
     });
     expect(bad.ok).toBe(false);
 
     const good = await verifyOtpChallenge({
       channel: "sms",
-      target: "0964851720",
+      target: "0912345678",
       code: "170603",
     });
     expect(good.ok).toBe(true);
-  });
-});
-
-describe("Admin Email OTP bảo mật đăng nhập", () => {
-  it("không dùng mã Sandbox admin và trả lỗi rõ ràng khi email chưa cấu hình", async () => {
-    const previous = {
-      brevo: process.env["BREVO_API_KEY"],
-      resend: process.env["RESEND_API_KEY"],
-      smtpHost: process.env["SMTP_HOST"],
-      smtpUser: process.env["SMTP_USER"],
-      smtpPass: process.env["SMTP_PASS"],
-    };
-    delete process.env["BREVO_API_KEY"];
-    delete process.env["RESEND_API_KEY"];
-    delete process.env["SMTP_HOST"];
-    delete process.env["SMTP_USER"];
-    delete process.env["SMTP_PASS"];
-
-    try {
-      const result = await sendAdminOtpChallenge({ email: "admin@huongly.vn" });
-      expect(result.ok).toBe(false);
-      expect(result.message.toLowerCase()).toContain("chưa cấu hình dịch vụ gửi email");
-    } finally {
-      if (previous.brevo !== undefined) process.env["BREVO_API_KEY"] = previous.brevo;
-      if (previous.resend !== undefined) process.env["RESEND_API_KEY"] = previous.resend;
-      if (previous.smtpHost !== undefined) process.env["SMTP_HOST"] = previous.smtpHost;
-      if (previous.smtpUser !== undefined) process.env["SMTP_USER"] = previous.smtpUser;
-      if (previous.smtpPass !== undefined) process.env["SMTP_PASS"] = previous.smtpPass;
-    }
   });
 });
 

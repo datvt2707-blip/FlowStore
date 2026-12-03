@@ -59,6 +59,7 @@
     "date-fns": "^4.1.0",
     "drizzle-orm": "0.x",
     "embla-carousel-react": "^8.6.0",
+    "firebase": "^13.4.0",
     "input-otp": "^1.4.2",
     "jose": "^6.2.17",
     "leaflet": "^1.9.4",

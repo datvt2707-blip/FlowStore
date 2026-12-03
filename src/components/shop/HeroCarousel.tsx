@@ -40,26 +40,26 @@ export function HeroCarousel() {
       <div className="absolute inset-0 -z-10 bg-gradient-to-r from-background/90 via-background/50 to-background/10" />
       <div className="absolute inset-x-0 bottom-0 -z-10 h-40 bg-gradient-to-t from-background to-transparent" />
 
-      <div className="mx-auto grid max-w-7xl items-center gap-12 px-6 pb-20 pt-16 lg:grid-cols-[1fr_1.15fr] lg:pt-24">
-        <div className="animate-fade-up">
-          <p className="font-script text-2xl text-accent">Hương Ly · Hoa tươi Hà Nội</p>
-          <h1 className="mt-4 text-5xl leading-[1.05] md:text-7xl">
+      <div className="mx-auto grid max-w-7xl items-center gap-8 px-4 pb-14 pt-10 sm:gap-12 sm:px-6 sm:pb-20 sm:pt-16 lg:grid-cols-[1fr_1.15fr] lg:pt-24">
+        <div className="animate-fade-up min-w-0">
+          <p className="font-script text-xl text-accent sm:text-2xl">Hương Ly · Hoa tươi Hà Nội</p>
+          <h1 className="mt-3 text-4xl leading-[1.08] sm:mt-4 sm:text-5xl md:text-7xl">
             Hoa tươi từ vườn, gói tay cho <em className="text-secondary">người mình thương</em>
           </h1>
-          <p className="mt-6 max-w-md text-muted-foreground">
+          <p className="mt-4 max-w-md text-sm text-muted-foreground sm:mt-6 sm:text-base">
             Mỗi sáng chúng tôi chọn hoa mới về, tỉa cành, gói giấy và gửi đến tay bạn. Chọn một bó
             hoa, thêm thiệp viết tay, phần còn lại để Hương Ly lo.
           </p>
-          <div className="mt-8 flex flex-wrap gap-3">
+          <div className="mt-6 flex flex-wrap gap-2.5 sm:mt-8 sm:gap-3">
             <a
               href="#cua-hang"
-              className="rounded-sm bg-primary px-6 py-3 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+              className="rounded-sm bg-primary px-5 py-3 text-xs font-medium text-primary-foreground transition hover:opacity-90 sm:px-6 sm:text-sm"
             >
               Chọn hoa ngay
             </a>
             <a
               href="tel:0964851720"
-              className="rounded-sm border border-foreground/40 px-6 py-3 text-sm transition hover:bg-foreground/10"
+              className="rounded-sm border border-foreground/40 px-5 py-3 text-xs transition hover:bg-foreground/10 sm:px-6 sm:text-sm"
             >
               Gọi cửa hàng · 0964 851 720
             </a>

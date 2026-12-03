@@ -1,16 +1,38 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
-import { ArrowRight, KeyRound, Mail, Phone, Smartphone, User } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  KeyRound,
+  Mail,
+  Phone,
+  ShieldCheck,
+  Smartphone,
+  User,
+} from "lucide-react";
+import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from "firebase/auth";
 import { toast } from "sonner";
 import { BrandLockup } from "@/components/shop/BrandLogo";
 import { SiteFooter } from "@/components/shop/SiteFooter";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth-context";
 import { streets } from "@/lib/data";
+import {
+  getFirebaseClientAuth,
+  isFirebaseClientConfigured,
+  normalizeVnPhoneE164,
+} from "@/lib/firebase-client";
+
+type OtpQuotaSnapshot = {
+  dateKey: string;
+  sms: { used: number; limit: number; remaining: number; firebaseLive: boolean };
+  email: { used: number; limit: number; remaining: number; emailLive: boolean };
+};
 
 const GOLDEN_MOTES = [
   { id: "m1", left: "14%", top: "24%", size: 4, delay: 0, dur: 6.5, dx: 18, dy: -22 },
@@ -84,6 +106,15 @@ function LoginFormContent() {
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [sandboxHint, setSandboxHint] = useState<string | null>(null);
+  const [otpQuota, setOtpQuota] = useState<OtpQuotaSnapshot | null>(null);
+  const [policyAlert, setPolicyAlert] = useState<{
+    message: string;
+    typedValue: string;
+  } | null>(null);
+
+  // Firebase Phone Auth refs
+  const recaptchaRef = useRef<RecaptchaVerifier | null>(null);
+  const firebaseConfirmRef = useRef<ConfirmationResult | null>(null);
 
   // Credentials & Register State
   const [identifier, setIdentifier] = useState("");
@@ -92,9 +123,15 @@ function LoginFormContent() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [adminDeviceId, setAdminDeviceId] = useState("");
-  const [adminOtpRequired, setAdminOtpRequired] = useState(false);
-  const [adminOtpCode, setAdminOtpCode] = useState("");
+
+  // Super Admin Step 2 Email OTP 2FA State
+  const [admin2fa, setAdmin2fa] = useState<{
+    challengeToken: string;
+    maskedEmail: string;
+    sandboxCodeHint: string | null;
+    message: string;
+  } | null>(null);
+  const [admin2faCode, setAdmin2faCode] = useState("");
 
   // Real OAuth 2.0 popup / redirect status
   const [oauthNotice, setOauthNotice] = useState<{
@@ -102,15 +139,29 @@ function LoginFormContent() {
     message: string;
   } | null>(null);
 
-  useEffect(() => {
-    const key = "hl_admin_device_id";
-    let deviceId = window.localStorage.getItem(key);
-    if (!deviceId) {
-      deviceId = crypto.randomUUID();
-      window.localStorage.setItem(key, deviceId);
+  const loadOtpQuota = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/otp/status", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as OtpQuotaSnapshot;
+        setOtpQuota(data);
+      }
+    } catch {
+      // Ignore temporary fetch issues on mount
     }
-    setAdminDeviceId(deviceId);
   }, []);
+
+  useEffect(() => {
+    void loadOtpQuota();
+    return () => {
+      try {
+        recaptchaRef.current?.clear();
+      } catch {
+        // Ignore clear error
+      }
+      recaptchaRef.current = null;
+    };
+  }, [loadOtpQuota]);
 
   async function redirectAfterLogin() {
     await refreshAuth();
@@ -167,30 +218,103 @@ function LoginFormContent() {
 
   async function handleSendOtp(e: React.FormEvent) {
     e.preventDefault();
-    if (!otpTarget.trim()) {
+    const cleanTarget = otpTarget.trim();
+    if (!cleanTarget) {
       toast.error("Vui lòng nhập số điện thoại hoặc email.");
       return;
     }
+
     setSubmitting(true);
+    setPolicyAlert(null);
+    firebaseConfirmRef.current = null;
+
     try {
+      const useFirebaseSms = otpChannel === "sms" && isFirebaseClientConfigured();
       const res = await fetch("/api/auth/otp/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           channel: otpChannel,
-          target: otpTarget.trim(),
+          target: cleanTarget,
+          ...(useFirebaseSms ? { preflightOnly: true } : {}),
         }),
       });
       const data = await res.json();
+      if (data.quota) setOtpQuota(data.quota as OtpQuotaSnapshot);
+
+      if (res.status === 403 && data.blockedByPolicy) {
+        setPolicyAlert({
+          message: data.message,
+          typedValue: cleanTarget,
+        });
+        toast.error("Tài khoản nhân sự cần đăng nhập bằng Mật khẩu.");
+        return;
+      }
+
       if (!res.ok) {
         toast.error(data.message || "Chưa gửi được mã OTP.");
         return;
       }
+
+      // Live Firebase SMS flow when NEXT_PUBLIC_FIREBASE_* keys are active
+      if (useFirebaseSms && data.mode === "live") {
+        const auth = getFirebaseClientAuth();
+        if (!auth) {
+          toast.error("Cấu hình Firebase Web trên trình duyệt chưa đầy đủ.");
+          return;
+        }
+
+        try {
+          recaptchaRef.current?.clear();
+        } catch {
+          // ignore stale verifier
+        }
+        const verifier = new RecaptchaVerifier(auth, "recaptcha-container", {
+          size: "invisible",
+        });
+        recaptchaRef.current = verifier;
+
+        const e164Phone = data.normalizedPhone || normalizeVnPhoneE164(cleanTarget);
+        const confirmation = await signInWithPhoneNumber(auth, e164Phone, verifier);
+        firebaseConfirmRef.current = confirmation;
+
+        // Record actual SMS dispatch against the daily quota in DB
+        const quotaRes = await fetch("/api/auth/otp/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            channel: "sms",
+            target: cleanTarget,
+            recordSmsDispatch: true,
+          }),
+        });
+        const quotaData = await quotaRes.json();
+        if (quotaData.quota) setOtpQuota(quotaData.quota as OtpQuotaSnapshot);
+
+        setOtpSent(true);
+        setSandboxHint(null);
+        toast.success(`Đã gửi mã OTP SMS qua Firebase tới ${e164Phone}.`);
+        return;
+      }
+
       setOtpSent(true);
       setSandboxHint(data.sandboxCodeHint || data.sandboxCode || null);
       toast.success(data.message);
-    } catch {
-      toast.error("Lỗi kết nối máy chủ.");
+    } catch (err) {
+      const fbMsg = err instanceof Error ? err.message : "";
+      if (fbMsg.includes("too-many-requests")) {
+        toast.error("Số điện thoại này đang bị giới hạn gửi SMS tạm thời, vui lòng thử lại sau.");
+      } else if (fbMsg.includes("invalid-phone-number")) {
+        toast.error("Định dạng số điện thoại Việt Nam chưa hợp lệ.");
+      } else {
+        toast.error("Không thể gửi mã OTP lúc này. Vui lòng thử lại hoặc dùng Mật khẩu.");
+      }
+      try {
+        recaptchaRef.current?.clear();
+      } catch {
+        // ignore cleanup error
+      }
+      recaptchaRef.current = null;
     } finally {
       setSubmitting(false);
     }
@@ -200,17 +324,28 @@ function LoginFormContent() {
     e.preventDefault();
     setSubmitting(true);
     try {
+      let firebaseIdToken: string | undefined;
+      if (otpChannel === "sms" && firebaseConfirmRef.current) {
+        const cred = await firebaseConfirmRef.current.confirm(otpCode.trim());
+        firebaseIdToken = await cred.user.getIdToken();
+      }
+
       const res = await fetch("/api/auth/otp/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           channel: otpChannel,
           target: otpTarget.trim(),
-          code: otpCode.trim(),
+          ...(firebaseIdToken ? { firebaseIdToken } : { code: otpCode.trim() }),
           ...(otpFullName.trim() ? { fullName: otpFullName.trim() } : {}),
         }),
       });
       const data = await res.json();
+      if (res.status === 403 && data.blockedByPolicy) {
+        setPolicyAlert({ message: data.message, typedValue: otpTarget.trim() });
+        setOtpSent(false);
+        return;
+      }
       if (!res.ok) {
         toast.error(data.message || "Mã OTP không hợp lệ.");
         return;
@@ -218,7 +353,7 @@ function LoginFormContent() {
       toast.success(`Chào mừng ${data.user.fullName} đến với Tiệm Hoa Hương Ly.`);
       await redirectAfterLogin();
     } catch {
-      toast.error("Lỗi kết nối máy chủ.");
+      toast.error("Mã OTP chưa đúng hoặc đã hết hạn.");
     } finally {
       setSubmitting(false);
     }
@@ -230,9 +365,7 @@ function LoginFormContent() {
     try {
       const endpoint = tab === "credentials" ? "/api/auth/login" : "/api/auth/register";
       const payload =
-        tab === "credentials"
-          ? { identifier, password, deviceId: adminDeviceId }
-          : { fullName, email, phone, password };
+        tab === "credentials" ? { identifier, password } : { fullName, email, phone, password };
 
       const res = await fetch(endpoint, {
         method: "POST",
@@ -240,16 +373,24 @@ function LoginFormContent() {
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (tab === "credentials" && res.status === 202 && data.requireAdminOtp) {
-        setAdminOtpRequired(true);
-        setAdminOtpCode("");
-        toast.info("Thiết bị mới: vui lòng nhập mã OTP gửi tới email quản trị.");
-        return;
-      }
       if (!res.ok) {
         toast.error(data.message ?? "Thông tin chưa hợp lệ.");
         return;
       }
+
+      // Super Admin Step 2 Email OTP Challenge
+      if (data.requiresEmailOtp && data.challengeToken) {
+        setAdmin2fa({
+          challengeToken: data.challengeToken,
+          maskedEmail: data.maskedEmail || "email quản trị",
+          sandboxCodeHint: data.sandboxCodeHint || null,
+          message: data.message,
+        });
+        setAdmin2faCode("");
+        toast.success(data.message);
+        return;
+      }
+
       toast.success(
         tab === "credentials"
           ? `Chào mừng ${data.user.fullName} quay lại tiệm.`
@@ -263,25 +404,62 @@ function LoginFormContent() {
     }
   }
 
-  async function handleAdminOtpVerify(e: React.FormEvent) {
+  async function handleVerifyAdmin2fa(e: React.FormEvent) {
     e.preventDefault();
+    if (!admin2fa) return;
     setSubmitting(true);
     try {
-      const res = await fetch("/api/auth/admin/otp/verify", {
+      const res = await fetch("/api/auth/login/verify-2fa", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: adminOtpCode }),
+        body: JSON.stringify({
+          challengeToken: admin2fa.challengeToken,
+          code: admin2faCode.trim(),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data.message || "Mã xác minh chưa chính xác.");
+        toast.error(data.message || "Mã OTP 2 lớp chưa chính xác.");
         return;
       }
-      setAdminOtpRequired(false);
-      toast.success(`Chào mừng ${data.user.fullName} quay lại tiệm.`);
+      toast.success(`Chào mừng ${data.user.fullName} đăng nhập thành công.`);
       await redirectAfterLogin();
     } catch {
-      toast.error("Không thể kết nối máy chủ để xác minh OTP.");
+      toast.error("Lỗi kết nối máy chủ.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleResendAdmin2fa() {
+    if (!admin2fa || submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/auth/login/verify-2fa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          challengeToken: admin2fa.challengeToken,
+          resend: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.message || "Không thể gửi lại mã OTP.");
+        return;
+      }
+      setAdmin2fa((prev) =>
+        prev
+          ? {
+              ...prev,
+              sandboxCodeHint: data.sandboxCodeHint ?? prev.sandboxCodeHint,
+              message: data.message,
+            }
+          : null,
+      );
+      toast.success(data.message || "Đã gửi lại mã OTP.");
+    } catch {
+      toast.error("Lỗi kết nối máy chủ.");
     } finally {
       setSubmitting(false);
     }
@@ -324,18 +502,28 @@ function LoginFormContent() {
     }
   }
 
+  const smsRemaining = otpQuota?.sms.remaining ?? 10;
+  const smsLimit = otpQuota?.sms.limit ?? 10;
+  const emailRemaining = otpQuota?.email.remaining ?? 100;
+  const emailLimit = otpQuota?.email.limit ?? 100;
+  const isCurrentChannelExhausted =
+    !otpSent &&
+    ((otpChannel === "sms" && smsRemaining <= 0) ||
+      (otpChannel === "email" && emailRemaining <= 0));
+
   return (
-    <div className="grid min-h-[calc(100vh-88px)] bg-[#182c20] lg:grid-cols-2 rounded-none">
-      {/* LEFT COLUMN (50%): Sunlit Old Quarter Hanoi Flower Shop + Warm Golden Sunbeams & Light Motes */}
-      <div className="relative flex min-h-[420px] flex-col justify-between overflow-hidden border-b border-[#a9873f]/40 bg-[#232018] p-8 text-[#fdf8ee] lg:border-b-0 lg:border-r lg:p-12 rounded-none">
-        {/* Crisp sunlit Old Quarter flower corner photograph — natural warm tone, never obscured */}
+    <div className="grid min-h-[calc(100vh-88px)] overflow-x-hidden bg-[#182c20] lg:grid-cols-2 rounded-none">
+      {/* Invisible reCAPTCHA mount node for Firebase Phone Auth */}
+      <div id="recaptcha-container" />
+
+      {/* LEFT COLUMN (50%): Sunlit Old Quarter Hanoi Flower Shop */}
+      <div className="relative flex min-h-[240px] flex-col justify-between overflow-hidden border-b border-[#a9873f]/40 bg-[#232018] p-5 text-[#fdf8ee] sm:min-h-[340px] sm:p-8 lg:min-h-full lg:border-b-0 lg:border-r lg:p-12 rounded-none">
         <img
           src={streets[0]!.src}
           alt="Góc tiệm hoa cửa chớp Phố Cổ Hà Nội dưới nắng mai"
           className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-100 brightness-[1.04] contrast-[1.06] saturate-[1.08]"
         />
 
-        {/* Localized directional contrast scrim so Old Quarter shutters & flowers remain vivid and clear */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_24%_22%,rgba(22,30,22,0.72)_0%,rgba(24,33,24,0.34)_48%,rgba(22,26,18,0.16)_100%)]"
@@ -345,7 +533,6 @@ function LoginFormContent() {
           className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#161c15]/80 via-transparent to-[#161c15]/45"
         />
 
-        {/* Luminous Amber-Gold Morning Sunlight Bloom (#f6d38b / #ffdf9e) */}
         <motion.div
           aria-hidden="true"
           animate={
@@ -357,7 +544,6 @@ function LoginFormContent() {
           className="pointer-events-none absolute inset-0 mix-blend-screen bg-[radial-gradient(circle_at_30%_16%,rgba(255,223,158,0.42)_0%,rgba(246,211,139,0.22)_34%,transparent_68%)]"
         />
 
-        {/* Diagonal Morning Sunbeams (Vệt nắng mai) filtering cleanly across the wooden shutters */}
         <motion.div
           aria-hidden="true"
           animate={
@@ -374,7 +560,6 @@ function LoginFormContent() {
           }}
         />
 
-        {/* Drifting Golden Light Motes (Chấm sáng lấp lánh trong nắng mai) */}
         {!prefersReducedMotion && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
             {GOLDEN_MOTES.map((m) => (
@@ -408,37 +593,36 @@ function LoginFormContent() {
 
         <div className="relative z-10 max-w-xl">
           <BrandLockup tone="dark" />
-          <p className="mt-8 text-[10px] font-medium uppercase tracking-[0.26em] text-[#ffdf9e] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
+          <p className="mt-4 text-[10px] font-medium uppercase tracking-[0.22em] text-[#ffdf9e] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)] sm:mt-8 sm:tracking-[0.26em]">
             Nắng Sớm Phố Cổ · 17 Phố Ngũ Nhạc · Từ 2003
           </p>
-          <h1 className="mt-3 font-display text-4xl font-medium leading-[1.12] text-[#fdf8ee] drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)] sm:text-5xl">
+          <h1 className="mt-2 font-display text-2xl font-medium leading-[1.15] text-[#fdf8ee] drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)] sm:mt-3 sm:text-4xl lg:text-5xl">
             Ánh nắng qua khung cửa chớp, lưu giữ từng hẹn ước hoa
           </h1>
-          <p className="mt-4 max-w-md text-xs leading-relaxed text-[#fdf8ee]/95 drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)]">
+          <p className="mt-3 hidden max-w-md text-xs leading-relaxed text-[#fdf8ee]/95 drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)] sm:mt-4 sm:block">
             Đăng nhập nhanh chỉ bằng Số điện thoại hoặc Email (OTP tự động điền trên điện thoại —
             không cần nhớ mật khẩu), thuận tiện cho cả cô bác lớn tuổi và khách quen lâu năm.
           </p>
         </div>
 
-        {/* Understated Old Quarter architectural caption (No demo/RBAC credential exposure) */}
-        <div className="relative z-10 mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[#f6d38b]/40 pt-4 text-[11px] text-[#fdf8ee]/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
-          <span className="uppercase tracking-[0.18em] text-[#ffdf9e]">
+        <div className="relative z-10 mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[#f6d38b]/40 pt-3 text-[10px] text-[#fdf8ee]/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)] sm:mt-10 sm:pt-4 sm:text-[11px]">
+          <span className="uppercase tracking-[0.16em] text-[#ffdf9e]">
             Góc Hoa Phố Cổ · Nắng Mai 07:30
           </span>
-          <span>17 Phố Ngũ Nhạc, Hà Nội · Hotline 0964 851 720</span>
+          <span>17 Phố Ngũ Nhạc · Hotline 0964 851 720</span>
         </div>
       </div>
 
       {/* RIGHT COLUMN (50%): Minimalist Aged Parchment Login Panel */}
-      <div className="flex flex-col justify-center bg-[#ede4d0] px-6 py-10 text-[#24402f] sm:px-12 lg:px-16 rounded-none">
+      <div className="flex flex-col justify-center bg-[#ede4d0] px-4 py-8 text-[#24402f] sm:px-12 lg:px-16 rounded-none">
         <div className="mx-auto w-full max-w-md">
           <p className="text-[10px] uppercase tracking-[0.24em] text-[#a9873f]">
-            Sổ Khách Quen & Điều Hành
+            Sổ Khách Quen &amp; Điều Hành
           </p>
           <h2 className="mt-1 font-display text-3xl text-[#24402f]">Mở Sổ Hương Ly</h2>
 
           {/* Mode Selector Tabs (Strict rounded-none) */}
-          <div className="mt-6 grid grid-cols-3 border border-[#24402f]/30 bg-[#e3d8c1] rounded-none">
+          <div className="mt-5 grid grid-cols-3 border border-[#24402f]/30 bg-[#e3d8c1] rounded-none">
             {[
               { key: "otp", label: "OTP Nhanh" },
               { key: "credentials", label: "Mật khẩu" },
@@ -450,6 +634,8 @@ function LoginFormContent() {
                 onClick={() => {
                   setTab(t.key as "otp" | "credentials" | "register");
                   setOauthNotice(null);
+                  setPolicyAlert(null);
+                  if (t.key !== "credentials") setAdmin2fa(null);
                 }}
                 className={`py-3 text-[11px] font-medium uppercase tracking-wider transition rounded-none ${
                   tab === t.key
@@ -473,14 +659,17 @@ function LoginFormContent() {
                     setOtpTarget("");
                     setOtpSent(false);
                     setOtpCode("");
+                    setPolicyAlert(null);
+                    firebaseConfirmRef.current = null;
                   }}
-                  className={`flex items-center justify-center gap-2 border py-2.5 text-xs transition rounded-none ${
+                  className={`flex items-center justify-center gap-1.5 border px-2 py-2.5 text-[11px] sm:text-xs transition rounded-none ${
                     otpChannel === "sms"
                       ? "border-[#24402f] bg-[#24402f] text-[#ede4d0]"
                       : "border-[#a9873f]/50 bg-[#e3d8c1]/60 text-[#24402f]"
                   }`}
                 >
-                  <Smartphone size={14} /> OTP Điện thoại (SMS)
+                  <Smartphone size={14} className="shrink-0" />
+                  <span className="truncate">OTP Điện thoại</span>
                 </button>
                 <button
                   type="button"
@@ -489,21 +678,47 @@ function LoginFormContent() {
                     setOtpTarget("");
                     setOtpSent(false);
                     setOtpCode("");
+                    setPolicyAlert(null);
+                    firebaseConfirmRef.current = null;
                   }}
-                  className={`flex items-center justify-center gap-2 border py-2.5 text-xs transition rounded-none ${
+                  className={`flex items-center justify-center gap-1.5 border px-2 py-2.5 text-[11px] sm:text-xs transition rounded-none ${
                     otpChannel === "email"
                       ? "border-[#24402f] bg-[#24402f] text-[#ede4d0]"
                       : "border-[#a9873f]/50 bg-[#e3d8c1]/60 text-[#24402f]"
                   }`}
                 >
-                  <Mail size={14} /> OTP qua Email
+                  <Mail size={14} className="shrink-0" />
+                  <span className="truncate">OTP qua Email</span>
                 </button>
               </div>
-              {otpChannel === "email" && (
-                <p className="text-[11px] leading-relaxed text-[#24402f]/70">
-                  Hệ thống tự gửi mã qua Brevo / Resend / SMTP nếu đã cấu hình, hoặc cấp mã Sandbox
-                  khi chạy thử nội bộ.
-                </p>
+
+              {/* Staff / Executive Policy Alert */}
+              {policyAlert && (
+                <div
+                  role="alert"
+                  className="border border-[#8f2f29]/60 bg-[#f6e8e4] p-3.5 text-xs text-[#24402f] rounded-none"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle size={16} className="mt-0.5 shrink-0 text-[#8f2f29]" />
+                    <div className="space-y-2">
+                      <p className="font-semibold uppercase tracking-wider text-[10px] text-[#8f2f29]">
+                        Cảnh báo chính sách bảo mật
+                      </p>
+                      <p className="leading-relaxed text-[#24402f]">{policyAlert.message}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIdentifier(policyAlert.typedValue);
+                          setPolicyAlert(null);
+                          setTab("credentials");
+                        }}
+                        className="inline-flex items-center gap-1 border border-[#24402f] bg-[#24402f] px-3 py-1.5 text-[11px] font-medium text-[#ede4d0] transition hover:bg-[#1a3023] rounded-none"
+                      >
+                        Chuyển sang tab MẬT KHẨU <ArrowRight size={12} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
               )}
 
               <form onSubmit={otpSent ? handleVerifyOtp : handleSendOtp} className="space-y-4">
@@ -519,17 +734,53 @@ function LoginFormContent() {
                     )}
                     <input
                       required
-                      type={otpChannel === "sms" ? "tel" : "email"}
+                      type={otpChannel === "sms" ? "tel" : "text"}
+                      inputMode={otpChannel === "sms" ? "tel" : "email"}
                       value={otpTarget}
                       onChange={(e) => {
                         setOtpTarget(e.target.value);
                         if (otpSent) setOtpSent(false);
+                        if (policyAlert) setPolicyAlert(null);
                       }}
                       placeholder={otpChannel === "sms" ? "0912345678" : "ten@example.vn"}
                       className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] pl-10 pr-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
                     />
                   </div>
                 </div>
+
+                {/* Live Daily OTP Quota Notice */}
+                {otpChannel === "sms" ? (
+                  <div
+                    className={`border px-3 py-2.5 text-[11px] leading-relaxed rounded-none ${
+                      smsRemaining <= 0
+                        ? "border-[#8f2f29]/50 bg-[#f6e8e4] text-[#8f2f29]"
+                        : "border-[#a9873f]/45 bg-[#f6f1e4]/90 text-[#24402f]/85"
+                    }`}
+                  >
+                    Hiện tại phiên đăng nhập bằng mã OTP SMS của Shop Hương Ly chỉ còn có thể cấp
+                    cho{" "}
+                    <strong className="tabular-nums text-[#24402f]">
+                      {smsRemaining}/{smsLimit}
+                    </strong>{" "}
+                    số tài khoản trong ngày của Shop do số lượng có hạn. Quý khách vui lòng thông
+                    cảm đăng nhập bằng <strong>MẬT KHẨU</strong> hoặc <strong>OTP qua Email</strong>{" "}
+                    nếu đã hết lượt cấp trong ngày của Shop.
+                  </div>
+                ) : (
+                  <div
+                    className={`border px-3 py-2.5 text-[11px] leading-relaxed rounded-none ${
+                      emailRemaining <= 0
+                        ? "border-[#8f2f29]/50 bg-[#f6e8e4] text-[#8f2f29]"
+                        : "border-[#a9873f]/45 bg-[#f6f1e4]/90 text-[#24402f]/85"
+                    }`}
+                  >
+                    Cổng OTP qua Email (luồng bảo mật khách hàng) hôm nay còn{" "}
+                    <strong className="tabular-nums text-[#24402f]">
+                      {emailRemaining}/{emailLimit}
+                    </strong>{" "}
+                    lượt gửi miễn phí.
+                  </div>
+                )}
 
                 {otpSent && (
                   <>
@@ -544,17 +795,24 @@ function LoginFormContent() {
                         maxLength={6}
                         value={otpCode}
                         onChange={(e) => setOtpCode(e.target.value)}
-                        placeholder="Nhập 6 số (mẫu: 170603)"
+                        placeholder={
+                          sandboxHint ? `Nhập 6 số (mẫu: ${sandboxHint})` : "Nhập 6 chữ số"
+                        }
                         className="h-11 w-full border border-[#24402f] bg-[#f6f1e4] px-3 text-center text-base font-semibold tracking-[0.35em] text-[#24402f] focus:outline-none rounded-none tabular-nums"
                       />
                       <p className="mt-1.5 text-[11px] text-[#24402f]/75">
-                        Định dạng WebOTP: <code>@huongly.vn #123456</code> ·{" "}
                         {sandboxHint ? (
                           <span>
-                            Mã Sandbox thử nghiệm: <strong>{sandboxHint}</strong>
+                            Chế độ thử nghiệm nội bộ — Mã Sandbox: <strong>{sandboxHint}</strong>
                           </span>
                         ) : (
-                          <span>Mã mặc định nếu chưa cấu hình SMTP/Firebase: 170603</span>
+                          <span>
+                            Kiểm tra tin nhắn trên thiết bị{" "}
+                            {otpChannel === "sms"
+                              ? "(hỗ trợ WebOTP tự động điền)"
+                              : "hoặc hộp thư đến"}
+                            .
+                          </span>
                         )}
                       </p>
                     </div>
@@ -574,14 +832,16 @@ function LoginFormContent() {
 
                 <Button
                   type="submit"
-                  disabled={submitting}
-                  className="h-11 w-full bg-[#24402f] text-xs uppercase tracking-[0.2em] text-[#ede4d0] hover:bg-[#1a3023] rounded-none"
+                  disabled={submitting || isCurrentChannelExhausted}
+                  className="h-11 w-full bg-[#24402f] text-xs uppercase tracking-[0.18em] text-[#ede4d0] hover:bg-[#1a3023] disabled:opacity-50 rounded-none"
                 >
                   {submitting
                     ? "Đang xử lý..."
-                    : otpSent
-                      ? "Xác nhận OTP & Vào Tiệm"
-                      : `Nhận mã OTP qua ${otpChannel === "sms" ? "SMS" : "Email"}`}
+                    : isCurrentChannelExhausted
+                      ? `Đã hết lượt OTP ${otpChannel === "sms" ? "SMS" : "Email"} hôm nay`
+                      : otpSent
+                        ? "Xác nhận OTP & Vào Tiệm"
+                        : `Nhận mã OTP qua ${otpChannel === "sms" ? "SMS" : "Email"}`}
                   <ArrowRight size={14} className="ml-2" />
                 </Button>
               </form>
@@ -593,44 +853,73 @@ function LoginFormContent() {
                 Đã có tài khoản mật khẩu? Đăng nhập bằng Mật khẩu →
               </button>
             </div>
-          ) : adminOtpRequired ? (
-            <form onSubmit={handleAdminOtpVerify} className="mt-6 space-y-4">
-              <div className="border border-[#a9873f]/55 bg-[#f6f1e4] px-4 py-4">
-                <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-[#a9873f]">
-                  Thiết bị mới
+          ) : tab === "credentials" && admin2fa ? (
+            /* Step 2 Verification Panel for Super Admin */
+            <form onSubmit={handleVerifyAdmin2fa} className="mt-6 space-y-4">
+              <div className="border border-[#a9873f] bg-[#f6f1e4] p-4 text-xs text-[#24402f] rounded-none">
+                <div className="flex items-center gap-2 font-semibold uppercase tracking-wider text-[11px] text-[#24402f]">
+                  <ShieldCheck size={16} className="text-[#a9873f]" />
+                  Xác thực 2 lớp · Chủ Sáng Lập
+                </div>
+                <p className="mt-2 leading-relaxed text-[#24402f]/85">
+                  Mã OTP xác thực 6 chữ số đã được gửi tới hộp thư quản trị{" "}
+                  <strong>{admin2fa.maskedEmail}</strong>. Vui lòng nhập mã để mở Bảng Điều Khiển.
                 </p>
-                <p className="mt-2 text-sm leading-relaxed text-[#24402f]">
-                  Nhập mã xác minh 6 số đã gửi tới email quản trị để tiếp tục đăng nhập.
-                </p>
+                {admin2fa.sandboxCodeHint && (
+                  <p className="mt-1.5 text-[11px] text-[#8f2f29]">
+                    Chế độ thử nghiệm nội bộ — Mã Sandbox:{" "}
+                    <strong>{admin2fa.sandboxCodeHint}</strong>
+                  </p>
+                )}
               </div>
-              <input
-                required
-                autoComplete="one-time-code"
-                inputMode="numeric"
-                maxLength={6}
-                value={adminOtpCode}
-                onChange={(e) => setAdminOtpCode(e.target.value.replace(/[^0-9]/g, ""))}
-                placeholder="000000"
-                className="h-12 w-full border border-[#24402f] bg-[#f6f1e4] px-3 text-center text-lg font-semibold tracking-[0.35em] text-[#24402f] focus:outline-none rounded-none tabular-nums"
-              />
+
+              <div>
+                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
+                  Mã OTP Email Quản Trị (6 chữ số)
+                </label>
+                <input
+                  required
+                  autoFocus
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={admin2faCode}
+                  onChange={(e) => setAdmin2faCode(e.target.value)}
+                  placeholder="••••••"
+                  className="h-12 w-full border border-[#24402f] bg-[#f6f1e4] px-3 text-center text-lg font-semibold tracking-[0.4em] text-[#24402f] focus:outline-none rounded-none tabular-nums"
+                />
+              </div>
+
               <Button
                 type="submit"
-                disabled={submitting || adminOtpCode.length !== 6}
-                className="h-11 w-full bg-[#24402f] text-xs uppercase tracking-[0.2em] text-[#ede4d0] hover:bg-[#1a3023] rounded-none"
+                disabled={submitting || admin2faCode.trim().length !== 6}
+                className="h-11 w-full bg-[#24402f] text-xs uppercase tracking-[0.18em] text-[#ede4d0] hover:bg-[#1a3023] rounded-none"
               >
-                {submitting ? "Đang xác minh..." : "Xác nhận & Đăng nhập"}
+                {submitting ? "Đang xác thực 2 lớp..." : "Xác nhận OTP & Vào Quản Trị"}
                 <ArrowRight size={14} className="ml-2" />
               </Button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAdminOtpRequired(false);
-                  setAdminOtpCode("");
-                }}
-                className="h-10 w-full border border-[#24402f]/30 text-xs text-[#24402f] hover:bg-[#24402f]/5 rounded-none"
-              >
-                Hủy và quay lại đăng nhập
-              </button>
+
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => {
+                    setAdmin2fa(null);
+                    setAdmin2faCode("");
+                  }}
+                  className="inline-flex items-center gap-1 text-[#24402f]/80 underline underline-offset-4 hover:text-[#24402f]"
+                >
+                  <ArrowLeft size={12} /> Nhập lại mật khẩu
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleResendAdmin2fa()}
+                  className="font-medium text-[#24402f] underline underline-offset-4 hover:text-[#a9873f]"
+                >
+                  Gửi lại mã OTP mới
+                </button>
+              </div>
             </form>
           ) : (
             <form onSubmit={handleCredentialsSubmit} className="mt-6 space-y-4">
@@ -740,7 +1029,7 @@ function LoginFormContent() {
             </form>
           )}
 
-          {/* Social OAuth Buttons with Official Google & Facebook SVG Logos */}
+          {/* Social OAuth Buttons */}
           <div className="mt-7 border-t border-[#a9873f]/35 pt-6">
             <p className="mb-3 text-center text-[11px] uppercase tracking-[0.18em] text-[#24402f]/65">
               Hoặc tiếp tục bằng tài khoản

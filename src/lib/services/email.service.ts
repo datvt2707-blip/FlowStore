@@ -6,52 +6,88 @@ import {
 } from "@/db/store";
 
 /**
- * DỊCH VỤ EMAIL ĐA NHÀ CUNG CẤP (PLUG-AND-PLAY + FAILOVER 2 LỚP)
+ * DỊCH VỤ EMAIL ĐA NHÀ CUNG CẤP & PHÂN LUỒNG 2 KÊNH ĐỘC LẬP
  * ==============================================================================
- * Cấu hình ACTIVE_EMAIL_PROVIDER trong .env:
- *   - Chuỗi gộp (khuyên dùng): "resend,brevo"
- *     -> Lớp 1: Resend chạy tối đa RESEND_DAILY_LIMIT (mặc định 100/ngày, lưu DB);
- *        vượt ngưỡng sẽ đi thẳng sang Brevo.
- *     -> Lớp 2: Nếu Resend gặp lỗi (429 hết quota tháng, chưa verify domain, mạng lag...),
- *        tự động chuyển ngay sang Brevo trong cùng 1 lần gửi.
- *   - Đơn lẻ: "brevo" | "resend" | "smtp" (Gmail App Password / Hostinger qua Nodemailer)
+ * 1) Luồng Đơn Hàng, Hóa Đơn, Nhắc Dịp (`stream: "order_status"` — mặc định):
+ *    Đọc `ACTIVE_EMAIL_PROVIDER_ORDER_STATUS` (VD: "resend,mailjet,smtp2go,postmark")
+ * 2) Luồng Mã OTP Xác Thực Đăng Nhập (`stream: "otp"`):
+ *    Đọc `ACTIVE_EMAIL_PROVIDER_OTP_EMAIL` (VD: "mailgun" hoặc "resend,brevo")
+ * 3) Tương thích ngược: nếu chưa đặt 2 biến theo luồng trên, tự dùng `ACTIVE_EMAIL_PROVIDER`.
+ * - Failover 2 lớp:
+ *   + Lớp 1: Chạm ngưỡng ngày (RESEND_DAILY_LIMIT / BREVO_DAILY_LIMIT / ...) -> chuyển ngay nhà kế tiếp.
+ *   + Lớp 2: Lỗi HTTP/mạng/rate limit -> chuyển ngay sang nhà kế tiếp trong cùng 1 lần gửi.
+ * - SMTP (Nodemailer/Gmail) chỉ chạy khi được liệt kê tường minh trong chuỗi cấu hình.
  */
 
-export type EmailProviderKey = "brevo" | "resend" | "smtp";
+export type EmailProviderKey =
+  "brevo" | "resend" | "mailjet" | "smtp2go" | "postmark" | "mailgun" | "smtp";
 
-const VALID_PROVIDERS: EmailProviderKey[] = ["brevo", "resend", "smtp"];
+export type EmailStreamKey = "order_status" | "otp";
 
-export function getEmailProviderChain(): EmailProviderKey[] {
-  const raw = process.env["ACTIVE_EMAIL_PROVIDER"]?.trim().toLowerCase();
-  if (raw) {
-    const parsed = raw
-      .split(/[,+|_\s]+/)
-      .map((s) => s.trim())
-      .filter((s): s is EmailProviderKey => (VALID_PROVIDERS as string[]).includes(s));
-    const unique = Array.from(new Set(parsed));
-    if (unique.length > 0) return unique;
-  }
+const VALID_PROVIDERS: EmailProviderKey[] = [
+  "brevo",
+  "resend",
+  "mailjet",
+  "smtp2go",
+  "postmark",
+  "mailgun",
+  "smtp",
+];
 
-  const auto: EmailProviderKey[] = [];
-  if (process.env["BREVO_API_KEY"]?.trim()) auto.push("brevo");
-  if (process.env["RESEND_API_KEY"]?.trim()) auto.push("resend");
-  if (
-    process.env["SMTP_HOST"]?.trim() &&
-    process.env["SMTP_USER"]?.trim() &&
-    process.env["SMTP_PASS"]?.trim()
-  ) {
-    auto.push("smtp");
-  }
+const API_AUTO_DETECT_ORDER: EmailProviderKey[] = [
+  "resend",
+  "brevo",
+  "mailjet",
+  "smtp2go",
+  "postmark",
+  "mailgun",
+];
+
+function parseProviderList(raw: string | undefined): EmailProviderKey[] {
+  if (!raw?.trim()) return [];
+  const parsed = raw
+    .trim()
+    .toLowerCase()
+    .split(/[,+|_\s]+/)
+    .map((s) => s.trim())
+    .filter((s): s is EmailProviderKey => (VALID_PROVIDERS as string[]).includes(s));
+  return Array.from(new Set(parsed));
+}
+
+export function getEmailProviderChain(stream: EmailStreamKey = "order_status"): EmailProviderKey[] {
+  const streamEnv =
+    stream === "otp"
+      ? process.env["ACTIVE_EMAIL_PROVIDER_OTP_EMAIL"]
+      : process.env["ACTIVE_EMAIL_PROVIDER_ORDER_STATUS"];
+
+  const streamParsed = parseProviderList(streamEnv);
+  if (streamParsed.length > 0) return streamParsed;
+
+  const legacyParsed = parseProviderList(process.env["ACTIVE_EMAIL_PROVIDER"]);
+  if (legacyParsed.length > 0) return legacyParsed;
+
+  // Auto-detect only HTTP API providers (never auto-enable Gmail SMTP unless explicitly configured)
+  const auto = API_AUTO_DETECT_ORDER.filter(isEmailProviderConfigured);
   return auto.length > 0 ? auto : ["brevo"];
 }
 
-export function getActiveEmailProvider(): EmailProviderKey {
-  return getEmailProviderChain()[0] ?? "brevo";
+export function getActiveEmailProvider(stream: EmailStreamKey = "order_status"): EmailProviderKey {
+  return getEmailProviderChain(stream)[0] ?? "brevo";
 }
 
 export function isEmailProviderConfigured(provider: EmailProviderKey): boolean {
   if (provider === "brevo") return Boolean(process.env["BREVO_API_KEY"]?.trim());
   if (provider === "resend") return Boolean(process.env["RESEND_API_KEY"]?.trim());
+  if (provider === "mailjet") {
+    return Boolean(
+      process.env["MAILJET_API_KEY"]?.trim() && process.env["MAILJET_SECRET_KEY"]?.trim(),
+    );
+  }
+  if (provider === "smtp2go") return Boolean(process.env["SMTP2GO_API_KEY"]?.trim());
+  if (provider === "postmark") return Boolean(process.env["POSTMARK_SERVER_TOKEN"]?.trim());
+  if (provider === "mailgun") {
+    return Boolean(process.env["MAILGUN_API_KEY"]?.trim() && process.env["MAILGUN_DOMAIN"]?.trim());
+  }
   return Boolean(
     process.env["SMTP_HOST"]?.trim() &&
     process.env["SMTP_USER"]?.trim() &&
@@ -59,24 +95,40 @@ export function isEmailProviderConfigured(provider: EmailProviderKey): boolean {
   );
 }
 
-export function hasAnyLiveEmailConfig(): boolean {
-  return getEmailProviderChain().some(isEmailProviderConfigured);
+export function hasAnyLiveEmailConfig(stream?: EmailStreamKey): boolean {
+  if (stream) {
+    return getEmailProviderChain(stream).some(isEmailProviderConfigured);
+  }
+  return (
+    getEmailProviderChain("order_status").some(isEmailProviderConfigured) ||
+    getEmailProviderChain("otp").some(isEmailProviderConfigured)
+  );
+}
+
+function readDailyLimitEnv(envName: string, defaultLimit: number): number {
+  const raw = process.env[envName]?.trim();
+  if (raw === undefined || raw === "") return defaultLimit;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
 function getProviderDailyLimit(provider: EmailProviderKey): number {
-  if (provider === "resend") {
-    const raw = process.env["RESEND_DAILY_LIMIT"]?.trim();
-    if (raw === undefined || raw === "") return 100;
-    const n = Number(raw);
-    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  switch (provider) {
+    case "resend":
+      return readDailyLimitEnv("RESEND_DAILY_LIMIT", 100);
+    case "brevo":
+      return readDailyLimitEnv("BREVO_DAILY_LIMIT", 300);
+    case "mailjet":
+      return readDailyLimitEnv("MAILJET_DAILY_LIMIT", 200);
+    case "smtp2go":
+      return readDailyLimitEnv("SMTP2GO_DAILY_LIMIT", 30);
+    case "postmark":
+      return readDailyLimitEnv("POSTMARK_DAILY_LIMIT", 100);
+    case "mailgun":
+      return readDailyLimitEnv("MAILGUN_DAILY_LIMIT", 100);
+    default:
+      return 0;
   }
-  if (provider === "brevo") {
-    const raw = process.env["BREVO_DAILY_LIMIT"]?.trim();
-    if (raw === undefined || raw === "") return 300;
-    const n = Number(raw);
-    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
-  }
-  return 0;
 }
 
 function parseFromHeader(rawFrom: string): { name: string; email: string } {
@@ -87,7 +139,10 @@ function parseFromHeader(rawFrom: string): { name: string; email: string } {
       email: match[2]!.trim(),
     };
   }
-  return { name: "Hương Ly · Tiệm Hoa Phố Cổ", email: rawFrom.trim() || "no-reply@huongly.vn" };
+  return {
+    name: "Hương Ly · Tiệm Hoa Phố Cổ",
+    email: rawFrom.trim() || "no-reply@shophuongly.id.vn",
+  };
 }
 
 export function buildPhoCoEmailHtml(input: {
@@ -179,6 +234,116 @@ async function dispatchViaSingleProvider(
     }
   }
 
+  if (provider === "mailjet") {
+    try {
+      const auth = Buffer.from(
+        `${process.env["MAILJET_API_KEY"]!.trim()}:${process.env["MAILJET_SECRET_KEY"]!.trim()}`,
+      ).toString("base64");
+      const res = await fetch("https://api.mailjet.com/v3.1/send", {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${auth}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          Messages: [
+            {
+              From: { Email: input.fromObj.email, Name: input.fromObj.name },
+              To: [{ Email: input.to.trim() }],
+              Subject: input.subject,
+              HTMLPart: input.html,
+              ...(input.text ? { TextPart: input.text } : {}),
+            },
+          ],
+        }),
+      });
+      if (res.ok) return { ok: true };
+      const errText = await res.text().catch(() => "");
+      return { ok: false, error: errText || `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : "Mailjet error" };
+    }
+  }
+
+  if (provider === "smtp2go") {
+    try {
+      const res = await fetch("https://api.smtp2go.com/v3/email/send", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Smtp2go-Api-Key": process.env["SMTP2GO_API_KEY"]!.trim(),
+        },
+        body: JSON.stringify({
+          sender: input.fromRaw,
+          to: [input.to.trim()],
+          subject: input.subject,
+          html_body: input.html,
+          ...(input.text ? { text_body: input.text } : {}),
+        }),
+      });
+      if (res.ok) return { ok: true };
+      const errText = await res.text().catch(() => "");
+      return { ok: false, error: errText || `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : "SMTP2GO error" };
+    }
+  }
+
+  if (provider === "postmark") {
+    try {
+      const res = await fetch("https://api.postmarkapp.com/email", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "X-Postmark-Server-Token": process.env["POSTMARK_SERVER_TOKEN"]!.trim(),
+        },
+        body: JSON.stringify({
+          From: input.fromRaw,
+          To: input.to.trim(),
+          Subject: input.subject,
+          HtmlBody: input.html,
+          ...(input.text ? { TextBody: input.text } : {}),
+        }),
+      });
+      if (res.ok) return { ok: true };
+      const errText = await res.text().catch(() => "");
+      return { ok: false, error: errText || `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : "Postmark error" };
+    }
+  }
+
+  if (provider === "mailgun") {
+    try {
+      const domain = process.env["MAILGUN_DOMAIN"]!.trim();
+      const base = (
+        process.env["MAILGUN_API_BASE"]?.trim() || "https://api.mailgun.net/v3"
+      ).replace(/\/$/, "");
+      const auth = Buffer.from(`api:${process.env["MAILGUN_API_KEY"]!.trim()}`).toString("base64");
+      const form = new URLSearchParams();
+      form.set("from", input.fromRaw);
+      form.set("to", input.to.trim());
+      form.set("subject", input.subject);
+      form.set("html", input.html);
+      if (input.text) form.set("text", input.text);
+
+      const res = await fetch(`${base}/${domain}/messages`, {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${auth}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: form.toString(),
+      });
+      if (res.ok) return { ok: true };
+      const errText = await res.text().catch(() => "");
+      return { ok: false, error: errText || `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : "Mailgun error" };
+    }
+  }
+
   try {
     const port = Number(process.env["SMTP_PORT"] || 587);
     const transporter = nodemailer.createTransport({
@@ -208,6 +373,7 @@ export async function sendTransactionalEmail(input: {
   subject: string;
   html: string;
   text?: string;
+  stream?: EmailStreamKey;
 }): Promise<{
   ok: boolean;
   provider: EmailProviderKey | "sandbox";
@@ -215,12 +381,14 @@ export async function sendTransactionalEmail(input: {
   dailySentCount?: number;
   error?: string;
 }> {
-  const configuredChain = getEmailProviderChain().filter(isEmailProviderConfigured);
+  const stream: EmailStreamKey = input.stream ?? "order_status";
+  const configuredChain = getEmailProviderChain(stream).filter(isEmailProviderConfigured);
   if (configuredChain.length === 0) {
     return { ok: true, provider: "sandbox" };
   }
 
-  const fromRaw = process.env["EMAIL_FROM"]?.trim() || "Hương Ly Phố Cổ <no-reply@huongly.vn>";
+  const fromRaw =
+    process.env["EMAIL_FROM"]?.trim() || "Hương Ly Phố Cổ <no-reply@shophuongly.id.vn>";
   const fromObj = parseFromHeader(fromRaw);
   const dateKey = getVietnamDateKey();
   const attempts: { provider: EmailProviderKey; reason: string }[] = [];
@@ -244,7 +412,10 @@ export async function sendTransactionalEmail(input: {
 
     // Lớp 2: Gọi nhà cung cấp; nếu lỗi (429/quota tháng/mạng) thì tự động chuyển tiếp nhà sau
     const dispatched = await dispatchViaSingleProvider(provider, {
-      ...input,
+      to: input.to,
+      subject: input.subject,
+      html: input.html,
+      ...(input.text ? { text: input.text } : {}),
       fromRaw,
       fromObj,
     });
@@ -262,7 +433,9 @@ export async function sendTransactionalEmail(input: {
     const reason = dispatched.error || "Unknown error";
     attempts.push({ provider, reason });
     if (hasNextFallback) {
-      console.warn(`[Email Failover] ${provider} thất bại (${reason}), chuyển sang nhà kế tiếp.`);
+      console.warn(
+        `[Email Failover · ${stream}] ${provider} thất bại (${reason}), chuyển sang nhà kế tiếp.`,
+      );
     }
   }
 

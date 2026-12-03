@@ -1,23 +1,20 @@
-- [x] Reorder homepage; seasonal bouquets and countdown, scent filters, wrapping and handwritten card previews.
-- [x] Add no-login date reminders and verify desktop/mobile flows.
-- [x] Verify metadata and tests; report any email delivery blocker.
-- [ ] Activate reminder emails — blocked on a verified sender domain; no email schedule is enabled.
-- [x] Refine seasonal showcase framing, live seconds and four seasonal effects; unify material selection with an envelope and editable signature.
-- [x] Verify countdown rules and homepage interactions on desktop and mobile.
-- [x] Add detailed proposed policies and flower-care support pages with shared sidebar and working footer links.
-- [x] Verify policy navigation, page metadata, and desktop/mobile reading layouts.
-- [x] Give seasonal best sellers distinct vintage seasonal palettes and visible natural motion; verify all four seasons and cart on desktop/mobile.
-- [x] Try unframed seasonal best sellers with fixed botanical motion; verify seasonal switching, cart and mobile layout.
-- [x] Combine a compact seasonal shop layout with realistic four-season garden motion behind products; verify selection, cart and mobile.
-- [x] Shrink the seasonal shelf, add a full edge-hugging tree with independently moving branches, and verify all seasons and mobile/cart.
-- [x] Replace pieced tree with one complete tree per season.
-- [x] Taller seasonal trees with clean cut-out edges and a few slim twigs over products.
-- [x] Rebuilt seasonal trees from the user's reference tree (long sweeping limbs, clean cut-out).
-- [x] Refine the hero-to-shelf introduction, seasonal ticker, boutique badges and hover sheen; verify seasons, cart and mobile.
-- [x] Add the fresh-arrival flower rail below seasonal best sellers, renumber sections and align scent links; verify shopping and mobile.
-- [x] Add tactile three-material envelopes with sequential folding, sealing and reopening; verify writing and motion on desktop/mobile.
-- [x] Reverse stationery columns, add a separate live card and botanical lining, and verify flat layered sealing/reopening on desktop/mobile.
-- [x] Restructure shop navigation and five category pages, expand proposed catalogue and contextual filters; verify shopping and mobile.
-- [x] Unify shop parchment, add Vietnamese single stems and lily variants, connect the flower dictionary to catalogue products, and verify prices/cart on desktop and mobile.
-- [x] Restore high-contrast dictionary bands, add monobotanical color bouquets and strict focal-flower recommendations; verify selections and mobile.
-- [x] Sync homepage dictionary imagery and framed pop-out; add eight supplied delivery photos/videos with lightbox; verify desktop/mobile.
+# Lộ Trình Phát Triển · Hương Ly — Tiệm Hoa Phố Cổ
+
+## Đã Hoàn Thành (Phase 1 & Storefront Editorial)
+- [x] Giao diện trang chủ 4 mùa, chọn hoa theo Tầng Hương, xưởng gói hoa thủ công & thiệp viết tay giấy dó.
+- [x] Lịch nhắc nhở dịp quan trọng không cần đăng nhập (`/api/reminders`), trang chính sách & chăm sóc hoa chi tiết.
+- [x] Hệ thống sản phẩm & từ điển hoa (`FlowerFrame`, phân loại màu, liên kết 2 chiều với `/cuahang`).
+- [x] Khoảnh khắc giao hoa (ảnh & video thật từ `src/assets`, lightbox, tự tạm dừng khi ẩn).
+
+## Đã Hoàn Thành (Phase 2 — Full-Stack, AI, Thanh Toán & Bảo Mật C2)
+- [x] Kiến trúc Full-Stack Next.js 16 (App Router) + React 19 + Drizzle ORM + Supabase PostgreSQL (`pg`).
+- [x] Đăng nhập Kịch bản C2: Firebase Phone Auth SMS thật (`firebase/auth` + `accounts:lookup`), Email OTP độc lập, chặn tài khoản nhân sự/admin trên luồng `OTP Nhanh`, và xác thực 2 lớp (Mật khẩu + Email OTP) cho `super_admin`.
+- [x] Bộ đếm hạn mức OTP theo ngày lưu DB (`10` SMS/ngày & `100` Email OTP/ngày) hiển thị trực tiếp trên `/dangnhap`.
+- [x] Hệ thống Email 2 luồng độc lập (`ACTIVE_EMAIL_PROVIDER_ORDER_STATUS` vs `ACTIVE_EMAIL_PROVIDER_OTP_EMAIL`) hỗ trợ `resend`, `brevo`, `mailjet`, `smtp2go`, `postmark`, `mailgun` với Failover 2 lớp.
+- [x] Trợ lý AI Gemini Function Calling trả về thẻ sản phẩm thật có nút **Thêm vào giỏ** và **Xem chi tiết** ngay trong hộp chat.
+- [x] Thanh toán VietQR hỗ trợ đầy đủ mã ngân hàng (`TCB`, `VCB`, `MB`, `BIDV`, `CTG`, `ACB`...) kèm PayOS, VNPAY, MoMo, SePay & bản đồ giao hoa Leaflet/Google Maps.
+- [x] Tối ưu hiển thị Responsive trên thiết bị di động (`360px–430px`) toàn trang.
+
+## Đang Triển Khai / Cấu Hình Môi Trường Thực Tế
+- [ ] Hoàn tất verify domain gửi email (`shophuongly.id.vn`) trên Resend / Mailjet / Mailgun và bật schedule gửi mail nhắc dịp.
+- [ ] Cập nhật đầy đủ bộ biến môi trường mới trên Vercel Dashboard và Redeploy Production.

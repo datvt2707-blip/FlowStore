@@ -7,6 +7,15 @@ const schema = z.object({
   tab: z.enum(["assistant", "zalo_bot"]),
   message: z.string().trim().min(1, "Vui lòng nhập nội dung câu hỏi."),
   sessionKey: z.string().trim().optional(),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(["user", "bot"]),
+        text: z.string().trim(),
+      }),
+    )
+    .max(12)
+    .optional(),
   productContext: z
     .object({
       id: z.string().optional(),
@@ -58,6 +67,7 @@ export async function POST(req: Request) {
 
     const res = await askFloristAssistant({
       message: parsed.data.message,
+      ...(parsed.data.history ? { history: parsed.data.history } : {}),
       ...(parsed.data.sessionKey ? { sessionKey: parsed.data.sessionKey } : {}),
       ...(parsed.data.productContext !== undefined
         ? {

@@ -17,12 +17,12 @@ export { HandcraftStudio } from "./HandcraftStudio";
 export function ScentSelection() {
   return (
     <section className="grain border-y border-primary/30 bg-cream text-cream-foreground">
-      <div className="mx-auto max-w-7xl px-6 py-20">
+      <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20">
         <p className="text-xs uppercase tracking-widest opacity-70">
           Số 03 · Một chút hương, một chút thương
         </p>
-        <h2 className="mt-3 text-4xl leading-tight md:text-5xl">
-          Chọn hoa theo Tầng Hương & Cảm Xúc
+        <h2 className="mt-3 text-3xl leading-tight sm:text-4xl md:text-5xl">
+          Chọn hoa theo Tầng Hương &amp; Cảm Xúc
         </h2>
         <p className="mt-4 max-w-xl text-sm leading-7 opacity-75">
           Có hương thơm đánh thức một miền ký ức, có sắc hoa thay lời chưa kịp nói.
@@ -96,7 +96,7 @@ export function OccasionReminder() {
   }
   return (
     <section className="border-y border-primary/30 bg-card">
-      <div className="mx-auto max-w-7xl px-6 py-12">
+      <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12">
         <div className="grid items-center gap-8 lg:grid-cols-[1fr_1.4fr]">
           <div>
             <p className="text-xs uppercase tracking-widest text-primary">

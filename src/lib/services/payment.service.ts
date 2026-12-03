@@ -84,6 +84,70 @@ function formatVnPayDate(date = new Date()): string {
   return `${vn.getUTCFullYear()}${pad(vn.getUTCMonth() + 1)}${pad(vn.getUTCDate())}${pad(vn.getUTCHours())}${pad(vn.getUTCMinutes())}${pad(vn.getUTCSeconds())}`;
 }
 
+type VietQrBankEntry = {
+  bin: string;
+  shortName: string;
+};
+
+const VIETQR_BANKS: Record<string, VietQrBankEntry> = {
+  MB: { bin: "970422", shortName: "MB Bank" },
+  MBB: { bin: "970422", shortName: "MB Bank" },
+  TCB: { bin: "970407", shortName: "Techcombank" },
+  TECHCOMBANK: { bin: "970407", shortName: "Techcombank" },
+  VCB: { bin: "970436", shortName: "Vietcombank" },
+  VIETCOMBANK: { bin: "970436", shortName: "Vietcombank" },
+  BIDV: { bin: "970418", shortName: "BIDV" },
+  CTG: { bin: "970415", shortName: "VietinBank" },
+  VIETINBANK: { bin: "970415", shortName: "VietinBank" },
+  ICB: { bin: "970415", shortName: "VietinBank" },
+  ACB: { bin: "970416", shortName: "ACB" },
+  TPB: { bin: "970423", shortName: "TPBank" },
+  TPBANK: { bin: "970423", shortName: "TPBank" },
+  VPB: { bin: "970432", shortName: "VPBank" },
+  VPBANK: { bin: "970432", shortName: "VPBank" },
+  STB: { bin: "970403", shortName: "Sacombank" },
+  SACOMBANK: { bin: "970403", shortName: "Sacombank" },
+  VIB: { bin: "970441", shortName: "VIB" },
+  SHB: { bin: "970443", shortName: "SHB" },
+  OCB: { bin: "970448", shortName: "OCB" },
+  MSB: { bin: "970426", shortName: "MSB" },
+  HDB: { bin: "970437", shortName: "HDBank" },
+  HDBANK: { bin: "970437", shortName: "HDBank" },
+  SEAB: { bin: "970440", shortName: "SeABank" },
+  EXIM: { bin: "970431", shortName: "Eximbank" },
+  EIB: { bin: "970431", shortName: "Eximbank" },
+  LPB: { bin: "970449", shortName: "LPBank" },
+  SCB: { bin: "970429", shortName: "SCB" },
+  NAB: { bin: "970428", shortName: "Nam A Bank" },
+  KLB: { bin: "970452", shortName: "KienlongBank" },
+  AGR: { bin: "970405", shortName: "Agribank" },
+  AGRIBANK: { bin: "970405", shortName: "Agribank" },
+  CAKE: { bin: "546034", shortName: "CAKE by VPBank" },
+  TIMO: { bin: "963388", shortName: "Timo" },
+};
+
+const VIETQR_BIN_TO_NAME: Record<string, string> = Object.values(VIETQR_BANKS).reduce<
+  Record<string, string>
+>((acc, entry) => {
+  if (!acc[entry.bin]) acc[entry.bin] = entry.shortName;
+  return acc;
+}, {});
+
+export function resolveVietQrBank(rawBankId?: string | null): VietQrBankEntry {
+  const clean = (rawBankId || "").trim();
+  if (!clean) return { bin: "970422", shortName: "MB Bank" };
+  const upper = clean.toUpperCase();
+  if (VIETQR_BANKS[upper]) return VIETQR_BANKS[upper]!;
+  const digits = clean.replace(/[^0-9]/g, "");
+  if (digits.length >= 6) {
+    return {
+      bin: digits,
+      shortName: VIETQR_BIN_TO_NAME[digits] || `Ngân hàng (${digits})`,
+    };
+  }
+  return { bin: "970422", shortName: "MB Bank" };
+}
+
 export async function createDynamicPaymentQr(input: {
   orderCode: string;
   amount: number;
@@ -106,7 +170,8 @@ export async function createDynamicPaymentQr(input: {
   const provider = getActivePaymentProvider(input.preferredProvider);
   const settings = await getSiteSettings();
   const rawBankId = process.env["VIETQR_BANK_ID"]?.trim() || "970422";
-  const bankId = rawBankId.toUpperCase() === "MB" ? "970422" : rawBankId;
+  const resolvedBank = resolveVietQrBank(rawBankId);
+  const bankId = resolvedBank.bin;
   const bankAccountNo = process.env["VIETQR_ACCOUNT_NO"]?.trim() || settings.bankAccountNo;
   const bankAccountName = process.env["VIETQR_ACCOUNT_NAME"]?.trim() || settings.bankAccountName;
   const transferNote = `HL ${input.orderCode}`;
@@ -266,7 +331,7 @@ export async function createDynamicPaymentQr(input: {
 
   const labels: Record<PaymentProviderKey, string> = {
     payos: "PayOS · Chuyển khoản QR 24/7",
-    vietqr: "VietQR · Ngân hàng MB Bank",
+    vietqr: `VietQR · Ngân hàng ${resolvedBank.shortName}`,
     vnpay: "VNPAY-QR · Cổng thanh toán",
     momo: "Ví điện tử MoMo QR",
     sepay: "SePay · Đối soát tự động",
@@ -277,7 +342,7 @@ export async function createDynamicPaymentQr(input: {
     providerLabel: labels[provider],
     orderCode: input.orderCode,
     amount: cleanAmount,
-    bankName: settings.bankName,
+    bankName: process.env["VIETQR_BANK_ID"]?.trim() ? resolvedBank.shortName : settings.bankName,
     bankAccountNo: provider === "sepay" && sepayAcc ? sepayAcc : bankAccountNo,
     bankAccountName,
     transferNote,

@@ -549,14 +549,14 @@ export default function CheckoutPage() {
     const secs = String(secondsLeft % 60).padStart(2, "0");
 
     return (
-      <div className="mx-auto max-w-4xl px-6 py-16">
-        <div className="border border-[#a9873f]/60 bg-[#ede4d0] p-8 text-[#24402f] rounded-none">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#a9873f]/35 pb-5">
-            <div>
+      <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-16">
+        <div className="border border-[#a9873f]/60 bg-[#ede4d0] p-4 text-[#24402f] sm:p-8 rounded-none">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#a9873f]/35 pb-5 sm:gap-4">
+            <div className="min-w-0">
               <p className="text-[11px] uppercase tracking-[0.22em] text-[#a9873f]">
                 Hương Ly · Xác Nhận Đơn Hoa
               </p>
-              <h1 className="mt-1 font-display text-4xl">
+              <h1 className="mt-1 font-display text-2xl sm:text-4xl">
                 Đơn hoa {createdOrder.orderCode} đã được ghi nhận
               </h1>
             </div>
@@ -565,20 +565,20 @@ export default function CheckoutPage() {
             </span>
           </div>
 
-          <div className="mt-6 grid gap-8 md:grid-cols-2">
+          <div className="mt-6 grid gap-6 md:grid-cols-2 md:gap-8">
             {/* Left: Payment QR if prepaid OR Digital Receipt preview */}
-            <div className="border border-[#a9873f]/45 bg-[#f6f1e4] p-5 rounded-none">
+            <div className="border border-[#a9873f]/45 bg-[#f6f1e4] p-4 sm:p-5 rounded-none">
               {paymentSession ? (
                 <div className="text-center">
                   <p className="flex items-center justify-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#24402f]">
                     <QrCode size={15} className="text-[#a9873f]" />
                     Quét QR Thanh Toán ({paymentSession.providerLabel})
                   </p>
-                  <div className="my-4 inline-block border border-[#24402f]/30 bg-[#ede4d0] p-3 rounded-none">
+                  <div className="my-4 inline-block border border-[#24402f]/30 bg-[#ede4d0] p-2.5 sm:p-3 rounded-none">
                     <img
                       src={paymentSession.qrDataUrl}
                       alt={`Mã QR thanh toán đơn ${createdOrder.orderCode}`}
-                      className="h-52 w-52 object-contain rounded-none"
+                      className="h-44 w-44 object-contain sm:h-52 sm:w-52 rounded-none"
                     />
                   </div>
                   <div className="space-y-1.5 text-left text-xs text-[#24402f]">

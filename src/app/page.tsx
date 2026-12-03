@@ -32,10 +32,10 @@ export default function HomePage() {
 
       {/* Câu chuyện — lời mở đầu, đọc trọn ở /cauchuyen */}
       <section className="grain bg-cream text-cream-foreground">
-        <div className="mx-auto grid max-w-7xl items-center gap-12 px-6 py-24 md:grid-cols-12">
+        <div className="mx-auto grid max-w-7xl items-center gap-8 px-4 py-16 sm:gap-12 sm:px-6 sm:py-24 md:grid-cols-12">
           <div className="md:col-span-4">
             <p className="text-xs uppercase tracking-[0.3em] opacity-70">Số 06 · Câu chuyện</p>
-            <h2 className="mt-4 text-5xl leading-tight md:text-6xl">
+            <h2 className="mt-4 text-4xl leading-tight sm:text-5xl md:text-6xl">
               Nơi hoa <span className="font-script">thì thầm</span>
             </h2>
             <Link
@@ -63,13 +63,13 @@ export default function HomePage() {
 
       {/* Ý nghĩa loài hoa — chọn lọc, từ điển đầy đủ ở /ynghiahoa */}
       <section className="home-dictionary border-y border-border">
-        <div className="mx-auto max-w-7xl px-6 py-24">
-          <div className="grid grid-cols-[minmax(0,1fr)] items-end gap-6 sm:flex sm:justify-between">
+        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24">
+          <div className="grid grid-cols-[minmax(0,1fr)] items-end gap-4 sm:flex sm:justify-between sm:gap-6">
             <div className="min-w-0">
               <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">
                 Số 07 · Từ điển hoa
               </p>
-              <h2 className="mt-3 text-5xl">Ý nghĩa & cách chăm</h2>
+              <h2 className="mt-3 text-4xl sm:text-5xl">Ý nghĩa &amp; cách chăm</h2>
             </div>
             <Link
               href="/ynghiahoa"
@@ -108,13 +108,13 @@ export default function HomePage() {
       </section>
 
       {/* Tin hoa — tin mới nhất, nhật ký đầy đủ ở /tinhoa */}
-      <section className="mx-auto max-w-7xl px-6 py-24">
-        <div className="flex flex-wrap items-end justify-between gap-6">
+      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24">
+        <div className="flex flex-wrap items-end justify-between gap-4 sm:gap-6">
           <div>
             <p className="text-xs uppercase tracking-[0.3em] text-muted-foreground">
               Số 08 · Nhật ký phố hoa
             </p>
-            <h2 className="mt-3 text-5xl">Tin hoa & xu hướng</h2>
+            <h2 className="mt-3 text-4xl sm:text-5xl">Tin hoa &amp; xu hướng</h2>
           </div>
           <Link href="/tinhoa" className="text-sm underline underline-offset-4 hover:text-primary">
             Xem tất cả tin hoa →
