@@ -2452,14 +2452,78 @@ export async function listProducts(filters?: {
     list = list.filter((p) => p.categorySlug === filters.category);
   }
   if (filters?.q) {
+    const foldVi = (val: string) =>
+      val
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d");
     const q = filters.q.trim().toLowerCase();
-    list = list.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
+    const qFold = foldVi(q);
+    const buildHaystack = (p: ProductRecord) => {
+      const attrValues = Object.values(p.attrs ?? {}).flat();
+      return [
+        p.name,
+        p.id,
+        p.sku ?? "",
+        p.categoryName,
+        p.categorySlug,
+        p.desc,
+        p.scentProfile,
+        ...p.species,
+        ...p.colors,
+        ...attrValues,
+      ]
+        .join(" ")
+        .toLowerCase();
+    };
+    const scoreProduct = (p: ProductRecord) => {
+      const nameFold = foldVi(p.name);
+      const specAttrsFold = foldVi(
+        [...p.species, ...p.colors, ...Object.values(p.attrs ?? {}).flat()].join(" "),
+      );
+      if (
+        nameFold.includes(qFold) ||
         p.id.toLowerCase().includes(q) ||
-        (p.sku?.toLowerCase().includes(q) ?? false) ||
-        p.species.some((s) => s.toLowerCase().includes(q)),
-    );
+        (p.sku?.toLowerCase().includes(q) ?? false)
+      ) {
+        return 3;
+      }
+      if (specAttrsFold.includes(qFold)) return 2;
+      return 1;
+    };
+    const exactMatches = list
+      .filter((p) => {
+        const hay = buildHaystack(p);
+        return hay.includes(q) || foldVi(hay).includes(qFold);
+      })
+      .sort((a, b) => scoreProduct(b) - scoreProduct(a));
+    if (exactMatches.length > 0) {
+      list = exactMatches;
+    } else {
+      const tokens = qFold
+        .split(/\s+/)
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2);
+      if (tokens.length > 0) {
+        list = list
+          .map((p) => {
+            const hayFold = foldVi(buildHaystack(p));
+            const nameFold = foldVi(p.name);
+            const hits = tokens.filter((t) => hayFold.includes(t)).length;
+            const nameHits = tokens.filter((t) => nameFold.includes(t)).length;
+            return { p, hits, score: hits * 2 + nameHits * 3 };
+          })
+          .filter(
+            (entry) =>
+              entry.hits >= Math.min(tokens.length, 2) || (tokens.length === 1 && entry.hits === 1),
+          )
+          .sort((a, b) => b.score - a.score)
+          .map((entry) => entry.p);
+      } else {
+        list = [];
+      }
+    }
   }
   return list;
 }

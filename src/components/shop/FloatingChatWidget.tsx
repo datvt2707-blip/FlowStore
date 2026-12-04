@@ -8,6 +8,7 @@ import Markdown from "react-markdown";
 import QRCode from "qrcode";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import {
+  Copy,
   ExternalLink,
   MapPin,
   MessageCircle,
@@ -54,6 +55,26 @@ type ChatMessage = {
 
 const HOTLINE_PHONE = "0964 851 720";
 const ZALO_LINK = "https://zalo.me/0964851720";
+const ZALO_BOT_PHONE = "0766 139 201";
+const ZALO_BOT_LINK = "https://zalo.me/0766139201";
+const DEFAULT_ZALO_BOT_DRAFT =
+  "Chào Trợ Lý Zalo Hương Ly, mình muốn được tư vấn chọn hoa tươi / quà tặng kèm phù hợp ngân sách hôm nay ạ.";
+
+function formatPhoneSpaced(raw: string): string {
+  const digits = raw.replace(/[^0-9]/g, "");
+  if (digits.length === 10) {
+    return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`;
+  }
+  return raw;
+}
+
+function buildZaloPrefilledHref(baseUrl: string, draft: string): string {
+  const cleanUrl = (baseUrl || ZALO_BOT_LINK).trim();
+  const cleanDraft = draft.trim();
+  if (!cleanDraft) return cleanUrl;
+  const sep = cleanUrl.includes("?") ? "&" : "?";
+  return `${cleanUrl}${sep}text=${encodeURIComponent(cleanDraft)}`;
+}
 
 const QUICK_PROMPTS = [
   {
@@ -69,8 +90,8 @@ const QUICK_PROMPTS = [
   },
   {
     label: "Tra cứu đơn hàng",
-    prompt: "",
-    action: "lookup" as const,
+    prompt: "Kiểm tra giúp mình trạng thái đơn hàng mã ",
+    action: "prefill" as const,
   },
 ];
 
@@ -100,30 +121,27 @@ export function FloatingChatWidget() {
   const [tab, setTab] = useState<ChatTab>("assistant");
   const [productContext, setProductContext] = useState<ProductContext | null>(null);
   const [zaloQrUrl, setZaloQrUrl] = useState<string | null>(null);
+  const [zaloBotQrUrl, setZaloBotQrUrl] = useState<string | null>(null);
   const [allowPageContext, setAllowPageContext] = useState(false);
   const [sessionKey] = useState(
     () => `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
   );
   const [zaloInfo, setZaloInfo] = useState({
-    link: ZALO_LINK,
+    ownerLink: ZALO_LINK,
     phone: HOTLINE_PHONE,
-    qrPayload: ZALO_LINK,
+    botLink: ZALO_BOT_LINK,
+    botPhone: ZALO_BOT_PHONE,
+    botQrPayload: ZALO_BOT_LINK,
+    starterMessage: DEFAULT_ZALO_BOT_DRAFT,
     botLabel: "Zalo Hương Ly Phố Cổ",
   });
+  const [zaloDraftText, setZaloDraftText] = useState(DEFAULT_ZALO_BOT_DRAFT);
 
   const [assistantMsgs, setAssistantMsgs] = useState<ChatMessage[]>([
     {
       id: "init-a",
       sender: "bot",
       text: "Chào bạn ghé Hương Ly · 17 Ngũ Nhạc! Mình là Trợ Lý Chọn Hoa. Bạn muốn tìm hoa tặng dịp nào hay cần gợi ý theo ngân sách?",
-    },
-  ]);
-
-  const [zaloBotMsgs, setZaloBotMsgs] = useState<ChatMessage[]>([
-    {
-      id: "init-z",
-      sender: "bot",
-      text: "Xin chào! Nhập mã đơn hoa (ví dụ HL261102), mã vận đơn (HL-HN-8802) hoặc SĐT đặt hàng để tra cứu trạng thái giao hoa ngay nhé.",
     },
   ]);
 
@@ -169,12 +187,19 @@ export function FloatingChatWidget() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !data) return;
+        const ownerLink = data.ownerLink || ZALO_LINK;
+        const botLink = data.botLink || ZALO_BOT_LINK;
+        const starter = data.starterMessage || DEFAULT_ZALO_BOT_DRAFT;
         setZaloInfo({
-          link: data.link || ZALO_LINK,
-          phone: data.phone || HOTLINE_PHONE,
-          qrPayload: data.qrPayload || data.link || ZALO_LINK,
+          ownerLink,
+          phone: formatPhoneSpaced(data.ownerPhone || data.phone || HOTLINE_PHONE),
+          botLink,
+          botPhone: formatPhoneSpaced(data.botPhone || ZALO_BOT_PHONE),
+          botQrPayload: data.botQrPayload || botLink,
+          starterMessage: starter,
           botLabel: data.botLabel || "Zalo Hương Ly Phố Cổ",
         });
+        setZaloDraftText((prev) => (prev === DEFAULT_ZALO_BOT_DRAFT ? starter : prev));
       })
       .catch(() => {});
     return () => {
@@ -183,14 +208,24 @@ export function FloatingChatWidget() {
   }, []);
 
   useEffect(() => {
-    QRCode.toDataURL(zaloInfo.qrPayload || ZALO_LINK, {
+    QRCode.toDataURL(zaloInfo.ownerLink || ZALO_LINK, {
       width: 200,
       margin: 1,
       color: { dark: "#24402f", light: "#ede4d0" },
     })
       .then((url) => setZaloQrUrl(url))
       .catch(() => {});
-  }, [zaloInfo.qrPayload]);
+  }, [zaloInfo.ownerLink]);
+
+  useEffect(() => {
+    QRCode.toDataURL(zaloInfo.botQrPayload || ZALO_BOT_LINK, {
+      width: 200,
+      margin: 1,
+      color: { dark: "#24402f", light: "#ede4d0" },
+    })
+      .then((url) => setZaloBotQrUrl(url))
+      .catch(() => {});
+  }, [zaloInfo.botQrPayload]);
 
   useEffect(() => {
     function handleOpenChat(ev: Event) {
@@ -205,7 +240,7 @@ export function FloatingChatWidget() {
           {
             id: `ctx-${Date.now()}`,
             sender: "bot",
-            text: `Bạn đang xem tác phẩm "${prod.name}". Bạn cần mình tư vấn độ bền tươi, cách chọn thiệp viết tay hay thay đổi giấy gói mộc cho bó hoa này?`,
+            text: `Bạn đang xem tác phẩm "${prod.name}". Bạn cần mình tư vấn độ bền tươi, cách chọn thiệp viết tay hay thay đổi giấy gói mộc cho mẫu này?`,
           },
         ]);
       }
@@ -219,54 +254,45 @@ export function FloatingChatWidget() {
     return null;
   }
 
-  async function submitMessage(rawText: string, forceTab?: ChatTab) {
+  async function submitMessage(rawText: string) {
     const clean = rawText.trim();
-    const activeTab = forceTab ?? tab;
-    if (!clean || sending || activeTab === "zalo_direct") return;
+    if (!clean || sending) return;
 
-    const historySnapshot =
-      activeTab === "assistant"
-        ? assistantMsgs
-            .filter((m) => m.id !== "init-a")
-            .slice(-6)
-            .map((m) => ({ role: m.sender, text: m.text }))
-        : undefined;
+    const historySnapshot = assistantMsgs
+      .filter((m) => m.id !== "init-a")
+      .slice(-6)
+      .map((m) => ({ role: m.sender, text: m.text }));
 
     const newMsg: ChatMessage = { id: `u-${Date.now()}`, sender: "user", text: clean };
-    if (activeTab === "assistant") {
-      setAssistantMsgs((prev) => [...prev, newMsg]);
-    } else {
-      setZaloBotMsgs((prev) => [...prev, newMsg]);
-    }
+    setAssistantMsgs((prev) => [...prev, newMsg]);
     setInputText("");
     setSending(true);
 
     try {
-      const pageContextPayload =
-        activeTab === "assistant" && allowPageContext
-          ? {
-              pathname,
-              pageTitle: typeof document !== "undefined" ? document.title : "",
-              cartContext: {
-                items: lines.map((l) => ({
-                  name: l.product.name,
-                  quantity: l.qty,
-                  price: l.product.price,
-                })),
-                subtotal,
-              },
-            }
-          : undefined;
+      const pageContextPayload = allowPageContext
+        ? {
+            pathname,
+            pageTitle: typeof document !== "undefined" ? document.title : "",
+            cartContext: {
+              items: lines.map((l) => ({
+                name: l.product.name,
+                quantity: l.qty,
+                price: l.product.price,
+              })),
+              subtotal,
+            },
+          }
+        : undefined;
 
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          tab: activeTab,
+          tab: "assistant",
           message: clean,
           sessionKey,
-          ...(historySnapshot && historySnapshot.length > 0 ? { history: historySnapshot } : {}),
-          ...(activeTab === "assistant" && productContext ? { productContext } : {}),
+          ...(historySnapshot.length > 0 ? { history: historySnapshot } : {}),
+          ...(productContext ? { productContext } : {}),
           ...(pageContextPayload ? { pageContext: pageContextPayload } : {}),
         }),
       });
@@ -278,19 +304,14 @@ export function FloatingChatWidget() {
         text: data.reply || "Xin lỗi, vui lòng gọi trực tiếp 0964 851 720 để được hỗ trợ ngay.",
         ...(cards && cards.length > 0 ? { products: cards } : {}),
       };
-      if (activeTab === "assistant") {
-        setAssistantMsgs((prev) => [...prev, botMsg]);
-      } else {
-        setZaloBotMsgs((prev) => [...prev, botMsg]);
-      }
+      setAssistantMsgs((prev) => [...prev, botMsg]);
     } catch {
       const fallbackMsg: ChatMessage = {
         id: `err-${Date.now()}`,
         sender: "bot",
         text: "Kết nối tạm gián đoạn. Bạn có thể nhắn Zalo hoặc gọi 0964 851 720 nhé.",
       };
-      if (activeTab === "assistant") setAssistantMsgs((p) => [...p, fallbackMsg]);
-      else setZaloBotMsgs((p) => [...p, fallbackMsg]);
+      setAssistantMsgs((p) => [...p, fallbackMsg]);
     } finally {
       setSending(false);
     }
@@ -305,10 +326,26 @@ export function FloatingChatWidget() {
     setHovered(false);
     setOpen(true);
     setTab("assistant");
-    void submitMessage(prompt, "assistant");
+    void submitMessage(prompt);
   }
 
-  const activeMessages = tab === "assistant" ? assistantMsgs : zaloBotMsgs;
+  async function handleCopyZaloDraft(openedChat = false) {
+    const clean = zaloDraftText.trim();
+    if (!clean) return;
+    try {
+      await navigator.clipboard?.writeText(clean);
+      toast.success(
+        openedChat
+          ? "Đã điền sẵn & sao chép tin nhắn gợi ý — bạn chỉ việc Dán & Gửi trong Zalo nhé!"
+          : "Đã sao chép tin nhắn gợi ý để dán vào Zalo.",
+      );
+    } catch {
+      if (openedChat) {
+        toast.info("Mở Zalo Bot tư vấn — bạn có thể gửi ngay nội dung gợi ý nhé.");
+      }
+    }
+  }
+
   const activePose: MascotPose = hovered ? "invite" : waveBurst ? "wave" : "idle";
   const showBubble = hovered || waveBurst || (proactiveVisible && !proactiveDismissed);
   const speechText = hovered
@@ -569,7 +606,9 @@ export function FloatingChatWidget() {
               <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#24402f]">
                 <QrCode size={14} className="text-[#a9873f]" /> Kết nối trực tiếp chủ tiệm
               </p>
-              <p className="mt-1 text-[11px] font-medium text-[#a9873f]">{zaloInfo.botLabel}</p>
+              <p className="mt-1 text-[11px] font-medium text-[#a9873f]">
+                Chủ tiệm Hương Ly · {zaloInfo.phone}
+              </p>
               <p className="mt-1 text-xs text-[#24402f]/75">
                 Nhắn gửi mẫu hoa riêng hoặc yêu cầu chụp ảnh bó hoa thật trước khi giao.
               </p>
@@ -578,14 +617,14 @@ export function FloatingChatWidget() {
                 <div className="my-3.5 border border-[#24402f]/30 bg-[#f6f1e4] p-2.5 rounded-none">
                   <img
                     src={zaloQrUrl}
-                    alt="Mã QR Zalo chủ tiệm Hương Ly 0964 851 720"
+                    alt={`Mã QR Zalo chủ tiệm Hương Ly ${zaloInfo.phone}`}
                     className="h-36 w-36 object-contain sm:h-40 sm:w-40 rounded-none"
                   />
                 </div>
               )}
 
               <a
-                href={zaloInfo.link}
+                href={zaloInfo.ownerLink}
                 target="_blank"
                 rel="noreferrer"
                 className="flex h-10 w-full items-center justify-center gap-2 border border-[#24402f] bg-[#24402f] text-xs font-medium uppercase tracking-wider text-[#ede4d0] transition hover:bg-[#1a3023] rounded-none"
@@ -593,53 +632,99 @@ export function FloatingChatWidget() {
                 Mở Zalo {zaloInfo.phone} <ExternalLink size={13} />
               </a>
             </div>
-          ) : (
-            <>
-              {tab === "assistant" ? (
-                <div className="border-b border-[#a9873f]/30 bg-[#f6f1e4] px-3 py-2 text-[11px] rounded-none">
-                  <label className="flex cursor-pointer items-center gap-2 text-[#24402f]">
-                    <input
-                      type="checkbox"
-                      checked={allowPageContext}
-                      onChange={(e) => setAllowPageContext(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-[#24402f] rounded-none"
-                    />
-                    <span>Cho phép Trợ Lý đọc trang &amp; giỏ hàng hiện tại</span>
-                  </label>
-                  {productContext && (
-                    <div className="mt-1.5 flex items-center justify-between border-t border-[#a9873f]/20 pt-1.5">
-                      <span className="truncate font-medium">
-                        <Sparkles size={12} className="mr-1 inline text-[#a9873f]" />
-                        Đang hỏi: {productContext.name}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setProductContext(null)}
-                        className="ml-2 text-[10px] underline"
-                      >
-                        Bỏ chọn
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-center justify-between border-b border-[#a9873f]/30 bg-[#f6f1e4] px-3 py-2 text-[11px] rounded-none">
-                  <span className="flex items-center gap-1.5 text-[#24402f]/80">
-                    <MapPin size={12} className="text-[#a9873f]" />
-                    Hoặc mở bản đồ hành trình:
-                  </span>
-                  <Link
-                    href="/tracuu"
-                    onClick={() => setOpen(false)}
-                    className="font-semibold text-[#24402f] underline underline-offset-2 hover:text-[#a9873f]"
-                  >
-                    Tra vận đơn →
-                  </Link>
+          ) : tab === "zalo_bot" ? (
+            <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto p-5 text-center">
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#24402f]">
+                <QrCode size={14} className="text-[#a9873f]" /> Trợ Lý Zalo Tự Động
+              </p>
+              <p className="mt-1 text-[11px] font-medium text-[#8d6b23]">
+                Zalo Bot Hương Ly · {zaloInfo.botPhone}
+              </p>
+              <p className="mt-1 text-xs text-[#24402f]/75">
+                Quét mã QR hoặc bấm nút bên dưới để mở thẳng đoạn chat với Trợ Lý Zalo kèm lời chào
+                gợi ý sẵn.
+              </p>
+
+              {zaloBotQrUrl && (
+                <div className="my-3.5 border border-[#a9873f] bg-[#f6f1e4] p-2.5 shadow-sm rounded-none">
+                  <img
+                    src={zaloBotQrUrl}
+                    alt={`Mã QR Trợ Lý Zalo ${zaloInfo.botPhone}`}
+                    className="h-36 w-36 object-contain sm:h-40 sm:w-40 rounded-none"
+                  />
                 </div>
               )}
 
+              <div className="mb-3 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 py-2 text-left rounded-none">
+                <div className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[#24402f]/70">
+                  <span>Tin nhắn gợi ý sẵn</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyZaloDraft(false)}
+                    className="inline-flex items-center gap-1 text-[#24402f] underline underline-offset-2 hover:text-[#8d6b23]"
+                  >
+                    <Copy size={11} /> Sao chép
+                  </button>
+                </div>
+                <p className="text-[11px] leading-snug text-[#24402f]">{zaloDraftText}</p>
+              </div>
+
+              <a
+                href={buildZaloPrefilledHref(zaloInfo.botLink, zaloDraftText)}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => void handleCopyZaloDraft(true)}
+                className="flex min-h-10 w-full items-center justify-center gap-2 border border-[#24402f] bg-[#24402f] px-3 py-2.5 text-xs font-semibold leading-tight text-[#ede4d0] transition hover:bg-[#1a3023] rounded-none"
+              >
+                <span>Bấm vào đây để được nhận tư vấn qua Zalo</span>
+                <ExternalLink size={13} className="shrink-0" />
+              </a>
+
+              <div className="mt-3 flex w-full items-center justify-between border-t border-[#a9873f]/25 pt-2.5 text-[10px] text-[#24402f]/75">
+                <span className="flex items-center gap-1">
+                  <MapPin size={11} className="text-[#a9873f]" />
+                  Tra tiến độ đơn hàng:
+                </span>
+                <Link
+                  href="/tracuu"
+                  onClick={() => setOpen(false)}
+                  className="font-semibold text-[#24402f] underline underline-offset-2 hover:text-[#a9873f]"
+                >
+                  Tra vận đơn →
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="border-b border-[#a9873f]/30 bg-[#f6f1e4] px-3 py-2 text-[11px] rounded-none">
+                <label className="flex cursor-pointer items-center gap-2 text-[#24402f]">
+                  <input
+                    type="checkbox"
+                    checked={allowPageContext}
+                    onChange={(e) => setAllowPageContext(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[#24402f] rounded-none"
+                  />
+                  <span>Cho phép Trợ Lý đọc trang &amp; giỏ hàng hiện tại</span>
+                </label>
+                {productContext && (
+                  <div className="mt-1.5 flex items-center justify-between border-t border-[#a9873f]/20 pt-1.5">
+                    <span className="truncate font-medium">
+                      <Sparkles size={12} className="mr-1 inline text-[#a9873f]" />
+                      Đang hỏi: {productContext.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setProductContext(null)}
+                      className="ml-2 text-[10px] underline"
+                    >
+                      Bỏ chọn
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <div className="flex-1 space-y-2.5 overflow-y-auto p-3 text-xs sm:p-3.5">
-                {activeMessages.map((m) => (
+                {assistantMsgs.map((m) => (
                   <div
                     key={m.id}
                     className={`flex flex-col ${m.sender === "user" ? "items-end" : "items-start"}`}
@@ -748,27 +833,25 @@ export function FloatingChatWidget() {
                 )}
               </div>
 
-              {tab === "assistant" && (
-                <div className="flex flex-wrap gap-1.5 border-t border-[#a9873f]/30 bg-[#e3d8c1]/65 px-2.5 py-2 rounded-none">
-                  {QUICK_PROMPTS.map((q) => (
-                    <button
-                      key={q.label}
-                      type="button"
-                      disabled={sending}
-                      onClick={() => {
-                        if (q.action === "lookup") {
-                          setTab("zalo_bot");
-                        } else {
-                          void submitMessage(q.prompt, "assistant");
-                        }
-                      }}
-                      className="border border-[#a9873f]/55 bg-[#f6f1e4] px-2 py-1 text-[10px] font-medium text-[#24402f] transition hover:border-[#24402f] hover:bg-[#24402f] hover:text-[#ede4d0] disabled:opacity-50 rounded-none"
-                    >
-                      {q.label}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="flex flex-wrap gap-1.5 border-t border-[#a9873f]/30 bg-[#e3d8c1]/65 px-2.5 py-2 rounded-none">
+                {QUICK_PROMPTS.map((q) => (
+                  <button
+                    key={q.label}
+                    type="button"
+                    disabled={sending}
+                    onClick={() => {
+                      if (q.action === "prefill") {
+                        setInputText(q.prompt);
+                      } else {
+                        void submitMessage(q.prompt);
+                      }
+                    }}
+                    className="border border-[#a9873f]/55 bg-[#f6f1e4] px-2 py-1 text-[10px] font-medium text-[#24402f] transition hover:border-[#24402f] hover:bg-[#24402f] hover:text-[#ede4d0] disabled:opacity-50 rounded-none"
+                  >
+                    {q.label}
+                  </button>
+                ))}
+              </div>
 
               <form
                 onSubmit={handleSendMessage}
@@ -777,11 +860,7 @@ export function FloatingChatWidget() {
                 <input
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
-                  placeholder={
-                    tab === "assistant"
-                      ? "Hỏi chọn hoa theo dịp, màu, ngân sách..."
-                      : "Nhập mã đơn HL261102 hoặc SĐT..."
-                  }
+                  placeholder="Hỏi chọn hoa, nến thơm, hoa khô hoặc mã đơn..."
                   className="h-9 flex-1 bg-transparent px-2 text-xs text-[#24402f] outline-none placeholder:text-[#24402f]/45 rounded-none"
                 />
                 <button

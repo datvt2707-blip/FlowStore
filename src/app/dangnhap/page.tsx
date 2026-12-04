@@ -271,6 +271,7 @@ function LoginFormContent() {
         }
         const verifier = new RecaptchaVerifier(auth, "recaptcha-container", {
           size: "invisible",
+          badge: "bottomleft",
         });
         recaptchaRef.current = verifier;
 
@@ -301,13 +302,34 @@ function LoginFormContent() {
       setSandboxHint(data.sandboxCodeHint || data.sandboxCode || null);
       toast.success(data.message);
     } catch (err) {
-      const fbMsg = err instanceof Error ? err.message : "";
+      console.error("[Firebase SMS OTP Error]", err);
+      const fbCode =
+        typeof err === "object" && err !== null && "code" in err
+          ? String((err as { code?: unknown }).code || "")
+          : "";
+      const fbMsg = err instanceof Error ? `${fbCode} ${err.message}` : fbCode;
       if (fbMsg.includes("too-many-requests")) {
         toast.error("Số điện thoại này đang bị giới hạn gửi SMS tạm thời, vui lòng thử lại sau.");
       } else if (fbMsg.includes("invalid-phone-number")) {
         toast.error("Định dạng số điện thoại Việt Nam chưa hợp lệ.");
+      } else if (fbMsg.includes("billing-not-enabled")) {
+        toast.error(
+          "Firebase Phone SMS yêu cầu bật gói Blaze trên Firebase Console để gửi SMS thực tế. Vui lòng dùng OTP qua Email hoặc Mật khẩu.",
+        );
+      } else if (fbMsg.includes("unauthorized-domain")) {
+        toast.error(
+          "Tên miền này chưa được thêm vào Authorized domains trong Firebase Console -> Authentication -> Settings.",
+        );
+      } else if (fbMsg.includes("operation-not-allowed")) {
+        toast.error("Nhà cung cấp Phone chưa được bật trong Firebase Console -> Authentication.");
+      } else if (fbMsg.includes("captcha-check-failed")) {
+        toast.error("Xác thực reCAPTCHA chưa đạt, vui lòng tải lại trang và thử lại.");
+      } else if (fbMsg.includes("quota-exceeded")) {
+        toast.error("Hạn mức SMS trong ngày của dự án Firebase đã hết.");
       } else {
-        toast.error("Không thể gửi mã OTP lúc này. Vui lòng thử lại hoặc dùng Mật khẩu.");
+        toast.error(
+          `Không thể gửi mã OTP lúc này${fbCode ? ` (${fbCode})` : ""}. Vui lòng thử lại hoặc dùng Mật khẩu.`,
+        );
       }
       try {
         recaptchaRef.current?.clear();

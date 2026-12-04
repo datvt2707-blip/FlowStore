@@ -346,9 +346,10 @@ async function dispatchViaSingleProvider(
   if (provider === "mailgun") {
     try {
       const domain = process.env["MAILGUN_DOMAIN"]!.trim();
-      const base = (
+      const rawBase = (
         process.env["MAILGUN_API_BASE"]?.trim() || "https://api.mailgun.net/v3"
-      ).replace(/\/$/, "");
+      ).replace(/\/+$/, "");
+      const base = /\/v\d+$/i.test(rawBase) ? rawBase : `${rawBase}/v3`;
       const auth = Buffer.from(`api:${process.env["MAILGUN_API_KEY"]!.trim()}`).toString("base64");
       const form = new URLSearchParams();
       form.set("from", input.fromRaw);
@@ -367,7 +368,10 @@ async function dispatchViaSingleProvider(
       });
       if (res.ok) return { ok: true };
       const errText = await res.text().catch(() => "");
-      return { ok: false, error: errText || `HTTP ${res.status}` };
+      return {
+        ok: false,
+        error: errText ? `HTTP ${res.status}: ${errText}` : `HTTP ${res.status}`,
+      };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : "Mailgun error" };
     }
@@ -468,9 +472,12 @@ export async function sendTransactionalEmail(input: {
     }
   }
 
+  const summaryError = attempts.map((a) => `${a.provider}: ${a.reason}`).join(" | ");
+  console.error(`[Email Dispatch FAILED · ${stream} · to=${input.to}]: ${summaryError}`);
+
   return {
     ok: false,
     provider: configuredChain[configuredChain.length - 1]!,
-    error: attempts.map((a) => `${a.provider}: ${a.reason}`).join(" | "),
+    error: summaryError,
   };
 }

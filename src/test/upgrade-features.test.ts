@@ -388,6 +388,39 @@ describe("C2 Auth Policy, Dual-Stream Email, VietQR Bank & AI Product Cards", ()
     expect(calledUrls.some((u) => u.includes("mg.shophuongly.id.vn/messages"))).toBe(true);
   });
 
+  it("tự chuẩn hóa /v3 cho MAILGUN_API_BASE và báo rõ lỗi khi Mailgun chạy sandbox domain", async () => {
+    vi.stubEnv("ACTIVE_EMAIL_PROVIDER_OTP_EMAIL", "mailgun");
+    vi.stubEnv("MAILGUN_API_KEY", "mg_key");
+    vi.stubEnv("MAILGUN_DOMAIN", "sandbox123.mailgun.org");
+    vi.stubEnv("MAILGUN_API_BASE", "https://api.mailgun.net");
+
+    const calledUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL | Request) => {
+        calledUrls.push(String(input));
+        return new Response(
+          JSON.stringify({
+            message:
+              "Sandbox subdomains are for test purposes only. Please add your own domain or add the address to authorized recipients.",
+          }),
+          { status: 400 },
+        );
+      }),
+    );
+
+    const { sendOtpChallenge } = await import("@/lib/services/auth-otp.service");
+    const res = await sendOtpChallenge({
+      channel: "email",
+      target: "khachhang@gmail.com",
+      bypassDailyQuota: true,
+    });
+
+    expect(calledUrls[0]).toBe("https://api.mailgun.net/v3/sandbox123.mailgun.org/messages");
+    expect(res.ok).toBe(false);
+    expect(res.message).toContain("sandbox");
+  });
+
   it("giải mã đúng mọi mã ngân hàng VietQR (TCB -> 970407 Techcombank, VCB -> 970436 Vietcombank)", async () => {
     const { resolveVietQrBank } = await import("@/lib/services/payment.service");
     expect(resolveVietQrBank("TCB")).toEqual({ bin: "970407", shortName: "Techcombank" });
@@ -452,5 +485,59 @@ describe("C2 Auth Policy, Dual-Stream Email, VietQR Bank & AI Product Cards", ()
     expect(chatRes.products!.length).toBeGreaterThan(0);
     expect(chatRes.products![0]!.slug).toBeTruthy();
     expect(chatRes.products![0]!.price).toBeLessThanOrEqual(800000);
+  });
+});
+
+describe("T1/T2/T3 Chatbot Gemini, Page Context & Zalo Bot 0766139201", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("tự đọc ngữ cảnh /sanpham/phu-kien-1 và tư vấn đúng nến thơm, hoa khô, phụ kiện đi kèm", async () => {
+    const candleRes = await askFloristAssistant({
+      message: "cái dòng nến tớ đang xem này nó thơm không",
+      pageContext: { pathname: "/sanpham/phu-kien-1" },
+      sessionKey: "test-candle-ctx",
+    });
+    expect(candleRes.reply).toContain("Nến Hũ Hổ Phách");
+    expect(candleRes.products?.[0]?.slug).toBe("phu-kien-1");
+
+    const driedRes = await askFloristAssistant({
+      message: "vậy hoa khô nào tớ nên mua để tặng cho người yêu",
+      sessionKey: "test-dried",
+    });
+    expect(driedRes.products?.length).toBeGreaterThan(0);
+    expect(driedRes.products?.every((p) => p.categoryName.includes("Hoa Khô"))).toBe(true);
+
+    const accRes = await askFloristAssistant({
+      message: "recommend cho tớ phụ kiện đi kèm đi",
+      sessionKey: "test-acc",
+    });
+    expect(accRes.products?.length).toBeGreaterThan(0);
+    expect(
+      accRes.products?.some(
+        (p) => p.name.includes("Nến") || p.name.includes("Bình") || p.name.includes("Sáp"),
+      ),
+    ).toBe(true);
+  });
+
+  it("trả cấu hình Zalo Bot phụ mặc định 0766139201 tách biệt với hotline chủ tiệm và webhook OpenClaw tra cứu sản phẩm thật", async () => {
+    vi.stubEnv("ACTIVE_ZALO_MODE", "cach_2");
+    vi.stubEnv("ZALO_C2_PERSONAL_URL", "https://zalo.me/0766139201");
+    const cfg = await getActiveZaloConfig();
+    expect(cfg.ownerPhone).toBe("0964851720");
+    expect(cfg.ownerLink).toBe("https://zalo.me/0964851720");
+    expect(cfg.botPhone).toBe("0766139201");
+    expect(cfg.botLink).toBe("https://zalo.me/0766139201");
+
+    const webhookRes = await handleIncomingZaloWebhook({
+      externalUserId: `zalo-c2-db-${Date.now()}`,
+      customerName: "Anh Minh",
+      text: "Tư vấn giúp mình hoa khô tặng người yêu",
+    });
+    expect(webhookRes.action).toBe("replied");
+    expect(webhookRes.shouldBotReply).toBe(true);
+    expect(webhookRes.reply).toContain("/sanpham/");
   });
 });

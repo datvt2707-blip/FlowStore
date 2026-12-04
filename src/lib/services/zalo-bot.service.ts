@@ -57,11 +57,23 @@ export function getActiveZaloMode(): ZaloChannelMode {
   return "cach_1";
 }
 
+const DEFAULT_ZALO_BOT_URL = "https://zalo.me/0766139201";
+
+function extractPhoneFromZaloUrl(url: string, fallback: string): string {
+  const digits = url.replace(/[^0-9]/g, "");
+  return digits.length >= 9 ? digits : fallback;
+}
+
 export async function getActiveZaloConfig(): Promise<{
   mode: ZaloChannelMode;
   phone: string;
   link: string;
   qrPayload: string;
+  ownerPhone: string;
+  ownerLink: string;
+  botPhone: string;
+  botLink: string;
+  botQrPayload: string;
   starterMessage: string;
   botLabel: string;
   slotLabel: string;
@@ -70,15 +82,20 @@ export async function getActiveZaloConfig(): Promise<{
   const settings = await getSiteSettings().catch(() => null);
   const rawPhone = process.env["ZALO_SHOP_PHONE"]?.trim() || settings?.hotline || "0964851720";
   const phone = rawPhone.replace(/[^0-9]/g, "") || "0964851720";
-  const defaultLink = `https://zalo.me/${phone}`;
+  const ownerLink = `https://zalo.me/${phone}`;
   const starterMessage =
-    "Xin chào Hương Ly · Tiệm Hoa Phố Cổ, mình muốn tư vấn đặt bó hoa tươi hôm nay.";
+    "Chào Trợ Lý Zalo Hương Ly, mình muốn được tư vấn chọn hoa tươi / quà tặng kèm phù hợp ngân sách hôm nay ạ.";
+  const explicitBotUrl = process.env["ZALO_BOT_URL"]?.trim();
 
   if (mode === "cach_1") {
     const slot = (process.env["ZALO_C1_ACTIVE_SLOT"]?.trim().toLowerCase() || "bot_1") as
       "bot_1" | "bot_2" | "bot_3";
     const slotNum = slot === "bot_2" ? "2" : slot === "bot_3" ? "3" : "1";
-    const link = process.env[`ZALO_C1_BOT${slotNum}_URL`]?.trim() || defaultLink;
+    const slotUrl = process.env[`ZALO_C1_BOT${slotNum}_URL`]?.trim();
+    const link = slotUrl || ownerLink;
+    const botLink =
+      explicitBotUrl || (slotUrl && !slotUrl.includes(phone) ? slotUrl : DEFAULT_ZALO_BOT_URL);
+    const botPhone = extractPhoneFromZaloUrl(botLink, "0766139201");
     const botLabel =
       process.env[`ZALO_C1_BOT${slotNum}_LABEL`]?.trim() ||
       (slotNum === "1"
@@ -91,6 +108,11 @@ export async function getActiveZaloConfig(): Promise<{
       phone,
       link,
       qrPayload: link,
+      ownerPhone: phone,
+      ownerLink,
+      botPhone,
+      botLink,
+      botQrPayload: botLink,
       starterMessage,
       botLabel,
       slotLabel: `Cách 1 · Zalo Bot Creator (${slot})`,
@@ -98,24 +120,41 @@ export async function getActiveZaloConfig(): Promise<{
   }
 
   if (mode === "cach_2") {
-    const link = process.env["ZALO_C2_PERSONAL_URL"]?.trim() || defaultLink;
+    const c2Url = process.env["ZALO_C2_PERSONAL_URL"]?.trim();
+    const link = c2Url || ownerLink;
+    const botLink =
+      explicitBotUrl || (c2Url && !c2Url.includes(phone) ? c2Url : DEFAULT_ZALO_BOT_URL);
+    const botPhone = extractPhoneFromZaloUrl(botLink, "0766139201");
     return {
       mode,
       phone,
       link,
       qrPayload: link,
+      ownerPhone: phone,
+      ownerLink,
+      botPhone,
+      botLink,
+      botQrPayload: botLink,
       starterMessage,
-      botLabel: "Zalo Cá Nhân · OpenClaw / zca-js",
-      slotLabel: "Cách 2 · Nick Zalo cá nhân (DB chung)",
+      botLabel: "Zalo Trợ Lý · OpenClaw / zca-js",
+      slotLabel: "Cách 2 · Nick Zalo phụ (DB chung)",
     };
   }
 
-  const oaUrl = process.env["ZALO_OA_URL"]?.trim() || defaultLink;
+  const oaUrl = process.env["ZALO_OA_URL"]?.trim() || ownerLink;
+  const botLink =
+    explicitBotUrl || (oaUrl && !oaUrl.includes(phone) ? oaUrl : DEFAULT_ZALO_BOT_URL);
+  const botPhone = extractPhoneFromZaloUrl(botLink, "0766139201");
   return {
     mode: "cach_3",
     phone,
     link: oaUrl,
     qrPayload: oaUrl,
+    ownerPhone: phone,
+    ownerLink,
+    botPhone,
+    botLink,
+    botQrPayload: botLink,
     starterMessage,
     botLabel: "Zalo Official Account (OA Doanh nghiệp)",
     slotLabel: "Cách 3 · Zalo OA chính thức + ZNS",
@@ -445,13 +484,51 @@ export async function handleIncomingZaloWebhook(input: {
     return { action: "escalated", shouldBotReply: false, botMode: "MANUAL" };
   }
 
-  // Generate automated lookup/florist reply & store bot message ID hash
-  const botRes = await handleZaloBotQuery(cleanText);
-  const botMessageId = `bot-${crypto.createHash("sha1").update(`${nowIso}-${botRes.reply}`).digest("hex").slice(0, 12)}`;
+  // Generate automated DB-backed reply & store bot message ID hash
+  const lowerClean = cleanText.toLowerCase();
+  const isDirectOrderOrShopInfo =
+    /HL\d{4,8}/i.test(cleanText) ||
+    /0\d{8,10}/.test(cleanText.replace(/[\s.-]/g, "")) ||
+    lowerClean.includes("địa chỉ") ||
+    lowerClean.includes("giờ mở") ||
+    lowerClean.includes("hotline");
+
+  let replyText: string;
+  if (isDirectOrderOrShopInfo) {
+    const botRes = await handleZaloBotQuery(cleanText);
+    replyText = botRes.reply;
+  } else {
+    const { askFloristAssistant } = await import("@/lib/services/chat-assistant.service");
+    const historyForAi = sessionAfterUserMsg.recentMessages
+      .slice(-7, -1)
+      .filter((m) => m.role === "user" || m.role === "bot")
+      .map((m) => ({
+        role: (m.role === "user" ? "user" : "bot") as "user" | "bot",
+        text: m.text,
+      }));
+    const aiRes = await askFloristAssistant({
+      message: cleanText,
+      history: historyForAi,
+      sessionKey: input.externalUserId,
+    });
+    const plainReply = aiRes.reply.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1");
+    const siteBase = (
+      process.env["NEXT_PUBLIC_SITE_URL"]?.trim() || "https://www.shophuongly.id.vn"
+    ).replace(/\/$/, "");
+    const productLines = (aiRes.products ?? [])
+      .slice(0, 3)
+      .map((p) => `• ${p.name} — ${formatVnd(p.price)}\n  ${siteBase}/sanpham/${p.slug}`);
+    replyText =
+      productLines.length > 0
+        ? `${plainReply}\n\nMẫu gợi ý có sẵn tại tiệm:\n${productLines.join("\n")}`
+        : plainReply;
+  }
+
+  const botMessageId = `bot-${crypto.createHash("sha1").update(`${nowIso}-${replyText}`).digest("hex").slice(0, 12)}`;
   await upsertChatSession({
     externalUserId: input.externalUserId,
     channel,
-    appendMessage: { role: "bot", text: botRes.reply, at: new Date().toISOString() },
+    appendMessage: { role: "bot", text: replyText, at: new Date().toISOString() },
     appendBotMessageId: botMessageId,
     lastSummary: cleanText.slice(0, 160),
   });
@@ -460,7 +537,7 @@ export async function handleIncomingZaloWebhook(input: {
     action: "replied",
     shouldBotReply: true,
     botMode: "AUTO",
-    reply: botRes.reply,
+    reply: replyText,
     botMessageId,
   };
 }

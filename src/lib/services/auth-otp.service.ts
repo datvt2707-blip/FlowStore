@@ -291,14 +291,32 @@ export async function sendOtpChallenge(input: {
       stream: "otp",
     });
     if (!dispatched.ok) {
-      console.warn(`[Email OTP ${dispatched.provider} error]:`, dispatched.error);
+      const rawErr = dispatched.error || "";
+      console.error(`[Email OTP ERROR · provider=${dispatched.provider} · to=${target}]:`, rawErr);
+      const lowerErr = rawErr.toLowerCase();
+      let safeMessage =
+        "Chưa gửi được Email OTP lúc này. Vui lòng thử lại hoặc đăng nhập bằng Mật khẩu.";
+      if (lowerErr.includes("sandbox") || lowerErr.includes("authorized recipient")) {
+        safeMessage = `Cổng ${dispatched.provider} đang chạy tên miền sandbox nên chặn gửi tới ${target}. Hãy đổi MAILGUN_DOMAIN sang tên miền đã xác thực hoặc thêm nhà dự phòng trong ACTIVE_EMAIL_PROVIDER_OTP_EMAIL.`;
+      } else if (lowerErr.includes("http 404") || lowerErr.includes("not found")) {
+        safeMessage = `Cổng ${dispatched.provider} gặp lỗi đường dẫn API (HTTP 404). Vui lòng kiểm tra cấu hình endpoint hoặc thêm nhà dự phòng.`;
+      } else if (
+        lowerErr.includes("401") ||
+        lowerErr.includes("403") ||
+        lowerErr.includes("unauthorized") ||
+        lowerErr.includes("forbidden")
+      ) {
+        safeMessage = `Cổng ${dispatched.provider} từ chối xác thực (401/403). Vui lòng kiểm tra lại API Key / Domain gửi hoặc thêm nhà dự phòng.`;
+      } else if (lowerErr.includes("domain") || lowerErr.includes("verify")) {
+        safeMessage = `Tên miền gửi email trên ${dispatched.provider} chưa khớp/chưa xác thực xong (${dispatched.provider}).`;
+      }
       return {
         ok: false,
         statusCode: 502,
         mode: "live",
         quota: statusBefore,
         webOtpFormat: "",
-        message: "Chưa gửi được Email OTP lúc này. Vui lòng thử lại hoặc đăng nhập bằng Mật khẩu.",
+        message: safeMessage,
       };
     }
   }
