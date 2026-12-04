@@ -80,58 +80,93 @@ export async function POST(req: Request) {
       );
     }
 
-    const baseRoot = path.resolve(process.cwd(), "public", "uploads");
-    const targetDir = path.resolve(baseRoot, folder);
-    if (!targetDir.startsWith(baseRoot + path.sep)) {
-      return NextResponse.json({ message: "Thư mục lưu trữ không hợp lệ." }, { status: 400 });
-    }
-
-    fs.mkdirSync(targetDir, { recursive: true });
     const fileName = `${folder}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.${ext}`;
-    const targetFile = path.resolve(targetDir, fileName);
-    if (!targetFile.startsWith(targetDir + path.sep)) {
-      return NextResponse.json({ message: "Đường dẫn tệp không hợp lệ." }, { status: 400 });
-    }
-
-    fs.writeFileSync(targetFile, buf);
-    const localUrl = `/uploads/${folder}/${fileName}`;
     let cloudUrl: string | null = null;
+    let localUrl: string | null = null;
 
-    // Optional parallel mirror to Supabase Storage when configured
-    const supaUrl = process.env["SUPABASE_URL"]?.trim();
-    const supaServiceKey = process.env["SUPABASE_SERVICE_ROLE_KEY"]?.trim();
-    const bucket = process.env["SUPABASE_STORAGE_BUCKET"]?.trim() || "huongly-media";
+    // 1. Prioritize Supabase Storage (persistent across serverless deployments like Vercel)
+    const supaUrl = (
+      process.env["SUPABASE_URL"] ||
+      process.env["NEXT_PUBLIC_SUPABASE_URL"] ||
+      ""
+    ).trim();
+    const supaServiceKey = (process.env["SUPABASE_SERVICE_ROLE_KEY"] || "").trim();
+    const bucket = (process.env["SUPABASE_STORAGE_BUCKET"] || "huongly-media").trim();
+
     if (supaUrl && supaServiceKey) {
       try {
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const objectPath = `${folder}/${fileName}`;
-        const { error } = await supabaseAdmin.storage.from(bucket).upload(objectPath, buf, {
+        let uploadRes = await supabaseAdmin.storage.from(bucket).upload(objectPath, buf, {
           contentType: file.type,
           upsert: true,
         });
-        if (!error) {
+
+        if (uploadRes.error) {
+          const msg = uploadRes.error.message?.toLowerCase() || "";
+          if (msg.includes("not found") || msg.includes("bucket")) {
+            await supabaseAdmin.storage.createBucket(bucket, { public: true }).catch(() => null);
+            uploadRes = await supabaseAdmin.storage.from(bucket).upload(objectPath, buf, {
+              contentType: file.type,
+              upsert: true,
+            });
+          }
+        }
+
+        if (!uploadRes.error) {
           const { data } = supabaseAdmin.storage.from(bucket).getPublicUrl(objectPath);
           if (data?.publicUrl) cloudUrl = data.publicUrl;
+        } else {
+          console.warn("[Supabase Storage upload error]:", uploadRes.error.message);
         }
       } catch (err) {
         console.warn(
-          "[Supabase Storage fallback to local disk]:",
+          "[Supabase Storage fallback]:",
           err instanceof Error ? err.message : String(err),
         );
       }
     }
 
-    // Prioritize DB/cloud URL when available, always returning reliable local fallback URL
+    // 2. Try local disk (dev/VPS) inside try/catch so read-only serverless (Vercel EROFS) never returns 500
+    try {
+      const baseRoot = path.resolve(process.cwd(), "public", "uploads");
+      const targetDir = path.resolve(baseRoot, folder);
+      if (targetDir.startsWith(baseRoot + path.sep)) {
+        fs.mkdirSync(targetDir, { recursive: true });
+        const targetFile = path.resolve(targetDir, fileName);
+        if (targetFile.startsWith(targetDir + path.sep)) {
+          fs.writeFileSync(targetFile, buf);
+          localUrl = `/uploads/${folder}/${fileName}`;
+        }
+      }
+    } catch (diskErr) {
+      console.warn(
+        "[Local disk upload skipped (serverless/ROFS)]:",
+        diskErr instanceof Error ? diskErr.message : String(diskErr),
+      );
+    }
+
+    // 3. Safe inline Data URL fallback if neither Supabase Storage nor writable disk is available
+    const dataUrl =
+      !cloudUrl && !localUrl ? `data:${file.type};base64,${buf.toString("base64")}` : null;
+    const finalUrl = cloudUrl || localUrl || dataUrl;
+
+    if (!finalUrl) {
+      return NextResponse.json({ message: "Không thể lưu ảnh tải lên lúc này." }, { status: 500 });
+    }
+
     return NextResponse.json(
       {
         ok: true,
-        url: cloudUrl || localUrl,
+        url: finalUrl,
         localUrl,
         cloudUrl,
+        storageMode: cloudUrl ? "supabase" : localUrl ? "local" : "data_url",
       },
       { status: 201 },
     );
-  } catch {
+  } catch (err) {
+    console.error("[Upload route error]:", err instanceof Error ? err.message : String(err));
     return NextResponse.json({ message: "Không thể lưu ảnh tải lên lúc này." }, { status: 500 });
   }
 }

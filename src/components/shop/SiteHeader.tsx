@@ -32,11 +32,18 @@ const navItems = [
   { label: "Liên hệ", to: "/lienhe" },
 ] as const;
 
-export function SiteHeader() {
+type HeaderCategory = { slug: string; name: string };
+
+export function SiteHeader({ initialCategories }: { initialCategories?: HeaderCategory[] }) {
   const pathname = usePathname();
   const router = useRouter();
   const { count, setOpen } = useCart();
   const { user, logout, loading } = useAuth();
+  const [categories, setCategories] = useState<HeaderCategory[]>(() =>
+    initialCategories && initialCategories.length > 0
+      ? initialCategories
+      : SHOP_CATEGORIES.map((c) => ({ slug: c.slug, name: c.name })),
+  );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [shopMenuOpen, setShopMenuOpen] = useState(false);
@@ -44,11 +51,33 @@ export function SiteHeader() {
   const shopNavRef = useRef<HTMLDivElement>(null);
   const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Close shop dropdown & avatar menu immediately whenever route changes (Fixes sticky dropdown T2)
+  useEffect(() => {
+    if (initialCategories && initialCategories.length > 0) {
+      setCategories(initialCategories);
+    }
+  }, [initialCategories]);
+
+  // Close shop dropdown & avatar menu immediately whenever route changes, and refresh live visible categories
   useEffect(() => {
     setShopMenuOpen(false);
     setMenuOpen(false);
     setMobileOpen(false);
+    let active = true;
+    fetch("/api/categories", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data || !Array.isArray(data.categories)) return;
+        setCategories(
+          data.categories.map((c: { slug: string; name: string }) => ({
+            slug: c.slug,
+            name: c.name,
+          })),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [pathname]);
 
   useEffect(() => {
@@ -136,7 +165,7 @@ export function SiteHeader() {
                   />
                 </Link>
                 <div className="shop-nav-menu" aria-label="Danh mục cửa hàng">
-                  {SHOP_CATEGORIES.map((c) => (
+                  {categories.map((c) => (
                     <Link
                       key={c.slug}
                       href={`/cuahang/${c.slug}`}
@@ -329,7 +358,7 @@ export function SiteHeader() {
               </Link>
               {item.to === "/cuahang" && (
                 <div>
-                  {SHOP_CATEGORIES.map((c) => (
+                  {categories.map((c) => (
                     <Link
                       key={c.slug}
                       href={`/cuahang/${c.slug}`}

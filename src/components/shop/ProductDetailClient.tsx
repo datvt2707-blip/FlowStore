@@ -379,10 +379,29 @@ export function ProductDetailClient({
                 <span className="font-display text-4xl font-semibold text-[#24402f] tabular-nums">
                   {formatVnd(finalUnitPrice)}
                 </span>
-                {(product.originalPrice || offerDiscount > 0) && (
-                  <span className="text-sm text-[#24402f]/50 line-through tabular-nums">
-                    {formatVnd(product.originalPrice ?? product.price + variantSurcharge)}
-                  </span>
+                {((typeof product.originalPrice === "number" &&
+                  product.originalPrice > product.price) ||
+                  offerDiscount > 0) && (
+                  <>
+                    <span className="text-sm text-[#24402f]/50 line-through tabular-nums">
+                      {formatVnd(
+                        typeof product.originalPrice === "number" &&
+                          product.originalPrice > product.price
+                          ? product.originalPrice + variantSurcharge
+                          : product.price + variantSurcharge,
+                      )}
+                    </span>
+                    {typeof product.originalPrice === "number" &&
+                      product.originalPrice > product.price && (
+                        <span className="border border-[#8f2f29]/50 bg-[#8f2f29] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#ede4d0] rounded-none">
+                          Giảm{" "}
+                          {Math.round(
+                            ((product.originalPrice - product.price) / product.originalPrice) * 100,
+                          )}
+                          %
+                        </span>
+                      )}
+                  </>
                 )}
                 {product.isPreorder && (
                   <span className="border border-[#a9873f] px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#24402f] rounded-none">
@@ -949,9 +968,14 @@ export function ProductDetailClient({
                     <h3 className="mt-1 font-display text-2xl leading-tight text-[#24402f]">
                       {rel.name}
                     </h3>
-                    <p className="mt-2 text-sm font-medium text-[#24402f] tabular-nums">
-                      {formatVnd(rel.price)}
-                    </p>
+                    <div className="mt-2 flex flex-wrap items-baseline gap-2 text-sm font-medium text-[#24402f] tabular-nums">
+                      <span>{formatVnd(rel.price)}</span>
+                      {typeof rel.originalPrice === "number" && rel.originalPrice > rel.price && (
+                        <span className="text-xs font-normal text-[#24402f]/50 line-through">
+                          {formatVnd(rel.originalPrice)}
+                        </span>
+                      )}
+                    </div>
                   </Link>
                 ))}
               </div>

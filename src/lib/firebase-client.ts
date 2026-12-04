@@ -5,20 +5,20 @@ import { getAuth, type Auth } from "firebase/auth";
 
 export function isFirebaseClientConfigured(): boolean {
   return Boolean(
-    process.env["NEXT_PUBLIC_FIREBASE_API_KEY"]?.trim() &&
-    process.env["NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN"]?.trim() &&
-    process.env["NEXT_PUBLIC_FIREBASE_PROJECT_ID"]?.trim(),
+    process.env.NEXT_PUBLIC_FIREBASE_API_KEY?.trim() &&
+    process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN?.trim() &&
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim(),
   );
 }
 
 export function getFirebaseClientAuth(): Auth | null {
   if (!isFirebaseClientConfigured()) return null;
 
-  const appId = process.env["NEXT_PUBLIC_FIREBASE_APP_ID"]?.trim();
+  const appId = process.env.NEXT_PUBLIC_FIREBASE_APP_ID?.trim();
   const config = {
-    apiKey: process.env["NEXT_PUBLIC_FIREBASE_API_KEY"]!.trim(),
-    authDomain: process.env["NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN"]!.trim(),
-    projectId: process.env["NEXT_PUBLIC_FIREBASE_PROJECT_ID"]!.trim(),
+    apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY!.trim(),
+    authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN!.trim(),
+    projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID!.trim(),
     ...(appId ? { appId } : {}),
   };
 

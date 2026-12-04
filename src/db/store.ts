@@ -14,6 +14,7 @@ import { reminderSchema } from "@/lib/reminder-schema";
 import { STAFF_ROLES, type RoleName } from "@/lib/rbac";
 import { normalizeMediaUrl } from "@/lib/media";
 import { DEFAULT_DELIVERY_ZONES } from "@/lib/vn-delivery-zones";
+import { DEFAULT_TINHOA_SEEDS } from "@/lib/tinhoa-defaults";
 
 export type { RoleName } from "@/lib/rbac";
 
@@ -1217,6 +1218,19 @@ function makeInitialStore(): MemoryStore {
       isPublished: true,
       updatedAt: daysAgo(5),
     },
+    ...DEFAULT_TINHOA_SEEDS.map((item, idx) => ({
+      id: item.id,
+      key: item.key,
+      sectionType: "news" as const,
+      title: item.title,
+      subtitle: item.subtitle,
+      body: item.body,
+      imageUrl: item.imageUrl || streets[idx % streets.length]!.src,
+      seoTitle: `${item.title} — Tin hoa Hương Ly`,
+      seoDescription: item.subtitle,
+      isPublished: true,
+      updatedAt: daysAgo(3 + idx),
+    })),
   ];
 
   const adminNotifications: AdminNotificationRecord[] = [
@@ -2533,6 +2547,29 @@ export async function getProductBySlug(slug: string): Promise<ProductRecord | nu
   return all.find((p) => p.slug === slug || p.id === slug) ?? null;
 }
 
+function buildProductAttrs(params: {
+  existingAttrs?: Record<string, string[]> | undefined;
+  species: string[];
+  colors: string[];
+  categorySlug: string;
+  scentProfile?: string | undefined;
+}): Record<string, string[]> {
+  const next: Record<string, string[]> = { ...(params.existingAttrs ?? {}) };
+  if (params.species.length > 0) {
+    next["flower"] = params.species;
+    if (params.categorySlug === "hoa-kho-hoai-niem") {
+      next["dried"] = params.species;
+    }
+  }
+  if (params.colors.length > 0) {
+    next["color"] = params.colors;
+  }
+  if (params.categorySlug === "nen-sap-thom-phu-kien" && params.scentProfile?.trim()) {
+    next["scent"] = [params.scentProfile.trim()];
+  }
+  return next;
+}
+
 export async function createProduct(input: {
   id?: string;
   sku?: string;
@@ -2546,6 +2583,7 @@ export async function createProduct(input: {
   species?: string[];
   colors?: string[];
   sizes?: string[];
+  scentProfile?: string;
   tag?: string | null;
   image?: string;
   isVisible?: boolean;
@@ -2567,6 +2605,18 @@ export async function createProduct(input: {
   const fallbackImage = input.image?.trim() || getMemoryStore().products[0]!.image;
   const sku = input.sku?.trim() || `HL-${Date.now().toString().slice(-4)}`;
   const costPrice = input.costPrice ?? Math.round((input.price * 0.56) / 1000) * 1000;
+  const normalizedOriginal =
+    input.originalPrice && input.originalPrice > input.price ? input.originalPrice : null;
+  const speciesList = (input.species ?? []).map((s) => s.trim()).filter(Boolean);
+  const colorsList = (input.colors ?? []).map((c) => c.trim()).filter(Boolean);
+  const sizesList = input.sizes && input.sizes.length > 0 ? input.sizes : ["Tiêu chuẩn"];
+  const scent = input.scentProfile?.trim() || "Thanh khiết tự nhiên";
+  const attrs = buildProductAttrs({
+    species: speciesList,
+    colors: colorsList,
+    categorySlug: cat.slug,
+    scentProfile: input.scentProfile,
+  });
 
   const dbRow = await tryDb(async (db) => {
     const [created] = await db
@@ -2579,13 +2629,14 @@ export async function createProduct(input: {
         name: input.name.trim(),
         costPrice,
         price: input.price,
-        originalPrice: input.originalPrice ?? null,
+        originalPrice: normalizedOriginal,
         stock: input.stock,
         desc: input.desc.trim(),
-        species: input.species ?? [],
-        colors: input.colors ?? [],
-        sizes: input.sizes ?? ["Tiêu chuẩn"],
-        attrs: {},
+        species: speciesList,
+        colors: colorsList,
+        sizes: sizesList,
+        attrs,
+        scentProfile: scent,
         image: fallbackImage,
         gallery: [fallbackImage],
         tag: input.tag ?? null,
@@ -2609,7 +2660,7 @@ export async function createProduct(input: {
       species: created!.species ?? [],
       colors: created!.colors ?? [],
       sizes: created!.sizes ?? [],
-      attrs: {},
+      attrs,
       image: created!.image,
       thumb: null,
       gallery: [created!.image],
@@ -2619,7 +2670,7 @@ export async function createProduct(input: {
       story: null,
       careNote: null,
       origin: "Đà Lạt & Vườn Nhật Tân",
-      scentProfile: "Thanh khiết tự nhiên",
+      scentProfile: created!.scentProfile ?? scent,
       freshnessDays: "3–5 ngày",
       dimensions: "Cao 45–55 cm",
       isVisible: created!.isVisible,
@@ -2640,13 +2691,13 @@ export async function createProduct(input: {
     name: input.name.trim(),
     costPrice,
     price: input.price,
-    originalPrice: input.originalPrice ?? null,
+    originalPrice: normalizedOriginal,
     stock: input.stock,
     soldCount: 0,
-    species: input.species ?? [],
-    colors: input.colors ?? [],
-    sizes: input.sizes ?? ["Tiêu chuẩn"],
-    attrs: {},
+    species: speciesList,
+    colors: colorsList,
+    sizes: sizesList,
+    attrs,
     image: fallbackImage,
     thumb: null,
     gallery: [fallbackImage],
@@ -2656,7 +2707,7 @@ export async function createProduct(input: {
     story: null,
     careNote: null,
     origin: "Đà Lạt & Vườn Nhật Tân",
-    scentProfile: "Thanh khiết tự nhiên",
+    scentProfile: scent,
     freshnessDays: "3–5 ngày",
     dimensions: "Cao 45–55 cm",
     isVisible: input.isVisible ?? true,
@@ -2687,15 +2738,54 @@ export async function updateProduct(
     species: string[];
     colors: string[];
     sizes: string[];
+    scentProfile: string;
     isVisible: boolean;
     isFeatured: boolean;
     isBestseller: boolean;
   }>,
 ): Promise<ProductRecord | null> {
+  const existing = await getProductBySlug(id);
+  if (!existing) return null;
+
   const categories = await listCategories(true);
   const cat = patch.categorySlug
     ? categories.find((c) => c.slug === patch.categorySlug)
     : undefined;
+  const effectiveCategorySlug = cat?.slug ?? existing.categorySlug;
+  const effectivePrice = patch.price !== undefined ? patch.price : existing.price;
+  const normalizedOriginal =
+    patch.originalPrice !== undefined
+      ? patch.originalPrice && patch.originalPrice > effectivePrice
+        ? patch.originalPrice
+        : null
+      : existing.originalPrice && existing.originalPrice <= effectivePrice
+        ? null
+        : undefined;
+  const cleanSpecies =
+    patch.species !== undefined
+      ? patch.species.map((s) => s.trim()).filter(Boolean)
+      : existing.species;
+  const cleanColors =
+    patch.colors !== undefined
+      ? patch.colors.map((c) => c.trim()).filter(Boolean)
+      : existing.colors;
+  const cleanScent =
+    patch.scentProfile !== undefined ? patch.scentProfile.trim() : existing.scentProfile;
+  const shouldRebuildAttrs =
+    patch.species !== undefined ||
+    patch.colors !== undefined ||
+    patch.categorySlug !== undefined ||
+    patch.scentProfile !== undefined;
+  const nextAttrs = shouldRebuildAttrs
+    ? buildProductAttrs({
+        existingAttrs: existing.attrs,
+        species: cleanSpecies,
+        colors: cleanColors,
+        categorySlug: effectiveCategorySlug,
+        scentProfile: cleanScent,
+      })
+    : existing.attrs;
+
   const cleanImage = patch.image !== undefined ? normalizeMediaUrl(patch.image) : undefined;
   const cleanThumb =
     patch.thumb !== undefined ? (patch.thumb ? normalizeMediaUrl(patch.thumb) : null) : undefined;
@@ -2712,44 +2802,50 @@ export async function updateProduct(
         ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
         ...(patch.costPrice !== undefined ? { costPrice: patch.costPrice } : {}),
         ...(patch.price !== undefined ? { price: patch.price } : {}),
-        ...(patch.originalPrice !== undefined ? { originalPrice: patch.originalPrice } : {}),
+        ...(normalizedOriginal !== undefined ? { originalPrice: normalizedOriginal } : {}),
         ...(patch.stock !== undefined ? { stock: patch.stock } : {}),
         ...(patch.tag !== undefined ? { tag: patch.tag } : {}),
         ...(patch.desc !== undefined ? { desc: patch.desc.trim() } : {}),
         ...(cleanImage !== undefined && cleanImage ? { image: cleanImage } : {}),
         ...(cleanThumb !== undefined ? { thumb: cleanThumb } : {}),
         ...(cleanGallery !== undefined ? { gallery: cleanGallery } : {}),
-        ...(patch.species !== undefined ? { species: patch.species } : {}),
-        ...(patch.colors !== undefined ? { colors: patch.colors } : {}),
+        ...(patch.species !== undefined ? { species: cleanSpecies } : {}),
+        ...(patch.colors !== undefined ? { colors: cleanColors } : {}),
         ...(patch.sizes !== undefined ? { sizes: patch.sizes } : {}),
+        ...(patch.scentProfile !== undefined
+          ? { scentProfile: cleanScent || "Thanh khiết tự nhiên" }
+          : {}),
+        ...(shouldRebuildAttrs ? { attrs: nextAttrs } : {}),
         ...(patch.isVisible !== undefined ? { isVisible: patch.isVisible } : {}),
         ...(patch.isFeatured !== undefined ? { isFeatured: patch.isFeatured } : {}),
         ...(patch.isBestseller !== undefined ? { isBestseller: patch.isBestseller } : {}),
         ...(cat ? { categoryId: cat.id } : {}),
         updatedAt: new Date(),
       })
-      .where(eq(schema.products.id, id));
-    return getProductBySlug(id);
+      .where(or(eq(schema.products.id, existing.id), eq(schema.products.slug, existing.slug)));
+    return getProductBySlug(existing.id);
   });
   if (dbRow) return dbRow;
 
   const store = getMemoryStore();
-  const found = store.products.find((p) => p.id === id);
+  const found = store.products.find((p) => p.id === existing.id || p.slug === existing.slug);
   if (!found) return null;
   if (patch.sku !== undefined) found.sku = patch.sku.trim();
   if (patch.name !== undefined) found.name = patch.name.trim();
   if (patch.costPrice !== undefined) found.costPrice = patch.costPrice;
   if (patch.price !== undefined) found.price = patch.price;
-  if (patch.originalPrice !== undefined) found.originalPrice = patch.originalPrice;
+  if (normalizedOriginal !== undefined) found.originalPrice = normalizedOriginal;
   if (patch.stock !== undefined) found.stock = patch.stock;
   if (patch.tag !== undefined) found.tag = patch.tag;
   if (patch.desc !== undefined) found.desc = patch.desc.trim();
   if (cleanImage !== undefined && cleanImage) found.image = cleanImage;
   if (cleanThumb !== undefined) found.thumb = cleanThumb;
   if (cleanGallery !== undefined) found.gallery = cleanGallery;
-  if (patch.species !== undefined) found.species = patch.species;
-  if (patch.colors !== undefined) found.colors = patch.colors;
+  if (patch.species !== undefined) found.species = cleanSpecies;
+  if (patch.colors !== undefined) found.colors = cleanColors;
   if (patch.sizes !== undefined) found.sizes = patch.sizes;
+  if (patch.scentProfile !== undefined) found.scentProfile = cleanScent || "Thanh khiết tự nhiên";
+  if (shouldRebuildAttrs) found.attrs = nextAttrs;
   if (patch.isVisible !== undefined) found.isVisible = patch.isVisible;
   if (patch.isFeatured !== undefined) found.isFeatured = patch.isFeatured;
   if (patch.isBestseller !== undefined) found.isBestseller = patch.isBestseller;
@@ -4342,12 +4438,36 @@ export async function deleteReview(id: string) {
 // =========================================================================
 // WEBSITE CMS (Module 13)
 // =========================================================================
+let tinhoaBootstrapDone = false;
+
 export async function listCmsContents(): Promise<CmsContentRecord[]> {
   const dbRows = await tryDb(async (db) => {
-    const rows = await db
+    let rows = await db
       .select()
       .from(schema.cmsContents)
       .orderBy(desc(schema.cmsContents.updatedAt));
+    if (!rows.some((r) => r.sectionType === "news") && !tinhoaBootstrapDone) {
+      tinhoaBootstrapDone = true;
+      await db
+        .insert(schema.cmsContents)
+        .values(
+          DEFAULT_TINHOA_SEEDS.map((item) => ({
+            key: item.key,
+            sectionType: "news",
+            title: item.title,
+            subtitle: item.subtitle,
+            body: item.body,
+            imageUrl: item.imageUrl || null,
+            seoTitle: `${item.title} — Tin hoa Hương Ly`,
+            seoDescription: item.subtitle,
+            isPublished: true,
+          })),
+        )
+        .onConflictDoNothing();
+      rows = await db.select().from(schema.cmsContents).orderBy(desc(schema.cmsContents.updatedAt));
+    } else if (rows.some((r) => r.sectionType === "news")) {
+      tinhoaBootstrapDone = true;
+    }
     return rows.map((r) => ({
       id: r.id,
       key: r.key,
@@ -4379,16 +4499,24 @@ export async function upsertCmsContent(input: {
   isPublished?: boolean;
 }): Promise<CmsContentRecord> {
   const cleanKey = input.key.trim().toLowerCase();
+  if (input.sectionType === "news") tinhoaBootstrapDone = true;
   const dbRow = await tryDb(async (db) => {
-    const existing = await db
-      .select()
-      .from(schema.cmsContents)
-      .where(eq(schema.cmsContents.key, cleanKey))
-      .limit(1);
+    const existing = input.id
+      ? await db
+          .select()
+          .from(schema.cmsContents)
+          .where(eq(schema.cmsContents.id, input.id))
+          .limit(1)
+      : await db
+          .select()
+          .from(schema.cmsContents)
+          .where(eq(schema.cmsContents.key, cleanKey))
+          .limit(1);
     if (existing[0]) {
       const [updated] = await db
         .update(schema.cmsContents)
         .set({
+          key: cleanKey,
           sectionType: input.sectionType,
           title: input.title.trim(),
           subtitle: input.subtitle?.trim() || null,
@@ -4408,7 +4536,7 @@ export async function upsertCmsContent(input: {
         title: updated!.title,
         subtitle: updated!.subtitle,
         body: updated!.body,
-        imageUrl: updated!.imageUrl,
+        imageUrl: updated!.imageUrl ? normalizeMediaUrl(updated!.imageUrl) : null,
         seoTitle: updated!.seoTitle,
         seoDescription: updated!.seoDescription,
         isPublished: updated!.isPublished,
@@ -4436,7 +4564,7 @@ export async function upsertCmsContent(input: {
       title: created!.title,
       subtitle: created!.subtitle,
       body: created!.body,
-      imageUrl: created!.imageUrl,
+      imageUrl: created!.imageUrl ? normalizeMediaUrl(created!.imageUrl) : null,
       seoTitle: created!.seoTitle,
       seoDescription: created!.seoDescription,
       isPublished: created!.isPublished,
@@ -4446,15 +4574,16 @@ export async function upsertCmsContent(input: {
   if (dbRow) return dbRow;
 
   const store = getMemoryStore();
-  const existing = store.cmsContents.find(
-    (c) => c.key === cleanKey || (input.id && c.id === input.id),
-  );
+  const existing = input.id
+    ? store.cmsContents.find((c) => c.id === input.id)
+    : store.cmsContents.find((c) => c.key === cleanKey);
   if (existing) {
+    existing.key = cleanKey;
     existing.title = input.title.trim();
     existing.sectionType = input.sectionType;
     existing.subtitle = input.subtitle?.trim() || null;
     existing.body = input.body.trim();
-    existing.imageUrl = input.imageUrl?.trim() || null;
+    existing.imageUrl = input.imageUrl?.trim() ? normalizeMediaUrl(input.imageUrl.trim()) : null;
     existing.seoTitle = input.seoTitle?.trim() || null;
     existing.seoDescription = input.seoDescription?.trim() || null;
     existing.isPublished = input.isPublished ?? true;
@@ -4468,7 +4597,7 @@ export async function upsertCmsContent(input: {
     title: input.title.trim(),
     subtitle: input.subtitle?.trim() || null,
     body: input.body.trim(),
-    imageUrl: input.imageUrl?.trim() || null,
+    imageUrl: input.imageUrl?.trim() ? normalizeMediaUrl(input.imageUrl.trim()) : null,
     seoTitle: input.seoTitle?.trim() || null,
     seoDescription: input.seoDescription?.trim() || null,
     isPublished: input.isPublished ?? true,
@@ -4479,6 +4608,7 @@ export async function upsertCmsContent(input: {
 }
 
 export async function deleteCmsContent(id: string): Promise<void> {
+  tinhoaBootstrapDone = true;
   const done = await tryDb(async (db) => {
     await db.delete(schema.cmsContents).where(eq(schema.cmsContents.id, id));
     return true;

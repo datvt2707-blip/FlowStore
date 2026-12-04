@@ -12,6 +12,7 @@ import {
   buildProductGallery,
   defaultSeedReviews,
 } from "../src/lib/product-details";
+import { DEFAULT_TINHOA_SEEDS } from "../src/lib/tinhoa-defaults";
 
 function loadEnvLocal() {
   const envPath = path.resolve(process.cwd(), ".env");
@@ -363,6 +364,17 @@ async function main() {
         seoDescription: "Cách chọn sen bách diệp tươi lâu và nghệ thuật gói sen giấy mộc Hà Nội.",
         isPublished: true,
       },
+      ...DEFAULT_TINHOA_SEEDS.map((item) => ({
+        key: item.key,
+        sectionType: "news" as const,
+        title: item.title,
+        subtitle: item.subtitle,
+        body: item.body,
+        imageUrl: item.imageUrl || null,
+        seoTitle: `${item.title} — Tin hoa Hương Ly`,
+        seoDescription: item.subtitle,
+        isPublished: true,
+      })),
     ])
     .onConflictDoNothing();
 

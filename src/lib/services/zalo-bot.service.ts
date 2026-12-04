@@ -510,6 +510,7 @@ export async function handleIncomingZaloWebhook(input: {
       message: cleanText,
       history: historyForAi,
       sessionKey: input.externalUserId,
+      channel: "zalo",
     });
     const plainReply = aiRes.reply.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\*([^*]+)\*/g, "$1");
     const siteBase = (
@@ -517,7 +518,10 @@ export async function handleIncomingZaloWebhook(input: {
     ).replace(/\/$/, "");
     const productLines = (aiRes.products ?? [])
       .slice(0, 3)
-      .map((p) => `• ${p.name} — ${formatVnd(p.price)}\n  ${siteBase}/sanpham/${p.slug}`);
+      .map(
+        (p) =>
+          `• ${p.name} — ${formatVnd(p.price)}\n  Xem chi tiết: ${siteBase}/sanpham/${p.slug}\n  Đặt nhanh: ${siteBase}/lienhe?sanpham=${encodeURIComponent(p.slug)}&kenh=zalo`,
+      );
     replyText =
       productLines.length > 0
         ? `${plainReply}\n\nMẫu gợi ý có sẵn tại tiệm:\n${productLines.join("\n")}`

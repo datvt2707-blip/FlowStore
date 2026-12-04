@@ -421,6 +421,46 @@ describe("C2 Auth Policy, Dual-Stream Email, VietQR Bank & AI Product Cards", ()
     expect(res.message).toContain("sandbox");
   });
 
+  it("mã hóa RFC 2047 tên người gửi tiếng Việt cho Mailgun và dùng font chuẩn không vỡ dấu trong HTML", async () => {
+    vi.stubEnv("ACTIVE_EMAIL_PROVIDER_OTP_EMAIL", "mailgun");
+    vi.stubEnv("MAILGUN_API_KEY", "mg_key");
+    vi.stubEnv("MAILGUN_DOMAIN", "mg.shophuongly.id.vn");
+    vi.stubEnv("EMAIL_FROM", "Hương Ly Phố Cổ <no-reply@shophuongly.id.vn>");
+
+    let capturedBody = "";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+        capturedBody = String(init?.body ?? "");
+        return new Response(JSON.stringify({ id: "ok" }), { status: 200 });
+      }),
+    );
+
+    const { buildPhoCoEmailHtml, sendTransactionalEmail } =
+      await import("@/lib/services/email.service");
+    const html = buildPhoCoEmailHtml({
+      heading: "Mã xác thực 2 lớp",
+      paragraphs: ["Hệ thống vừa ghi nhận để hoàn tất bước 2."],
+      highlightBox: "984418",
+    });
+
+    expect(html).not.toContain("Georgia");
+    expect(html).toContain('charset="UTF-8"');
+    expect(html).toContain("Segoe UI");
+
+    const res = await sendTransactionalEmail({
+      to: "admin@gmail.com",
+      subject: "Test",
+      html,
+      stream: "otp",
+    });
+    expect(res.ok).toBe(true);
+    const params = new URLSearchParams(capturedBody);
+    const fromVal = params.get("from") || "";
+    expect(fromVal).toContain("=?UTF-8?B?");
+    expect(fromVal).toContain("<no-reply@shophuongly.id.vn>");
+  });
+
   it("giải mã đúng mọi mã ngân hàng VietQR (TCB -> 970407 Techcombank, VCB -> 970436 Vietcombank)", async () => {
     const { resolveVietQrBank } = await import("@/lib/services/payment.service");
     expect(resolveVietQrBank("TCB")).toEqual({ bin: "970407", shortName: "Techcombank" });
@@ -539,5 +579,150 @@ describe("T1/T2/T3 Chatbot Gemini, Page Context & Zalo Bot 0766139201", () => {
     expect(webhookRes.action).toBe("replied");
     expect(webhookRes.shouldBotReply).toBe(true);
     expect(webhookRes.reply).toContain("/sanpham/");
+    expect(webhookRes.reply).toContain("/lienhe?sanpham=");
+    expect(webhookRes.reply).toContain("kenh=zalo");
+  });
+});
+
+describe("T1 Zalo Order Lead & T2 Live Catalog / CMS / Client Env Sync", () => {
+  it("create_zalo_order_lead từ chối khi thiếu thông tin và tạo đơn + lưu DB khi đủ dữ liệu", async () => {
+    const { executeAssistantTool } = await import("@/lib/services/chat-assistant.service");
+    const incomplete = await executeAssistantTool(
+      "create_zalo_order_lead",
+      {
+        product_id_or_name: "hoa-hong-ecuador-do",
+        customer_name: "Chị Lan",
+      },
+      "zalo-test-incomplete",
+      undefined,
+      "zalo",
+    );
+    expect(incomplete["created"]).toBe(false);
+    expect(Array.isArray(incomplete["missingFields"])).toBe(true);
+    expect((incomplete["missingFields"] as string[]).length).toBeGreaterThan(0);
+
+    const uniquePhone = `0987${Date.now().toString().slice(-6)}`;
+    const valid = await executeAssistantTool(
+      "create_zalo_order_lead",
+      {
+        product_id_or_name: "phu-kien-1",
+        customer_name: "Chị Lan Anh",
+        customer_phone: uniquePhone,
+        delivery_address: "28 Hàng Đào, Hoàn Kiếm, Hà Nội",
+        quantity: 1,
+        delivery_slot: "14:00 - 16:00",
+        card_message: "Chúc mừng sinh nhật",
+      },
+      `zalo-lead-${Date.now()}`,
+      undefined,
+      "zalo",
+    );
+    expect(valid["created"]).toBe(true);
+    expect(typeof valid["orderCode"]).toBe("string");
+
+    const stored = await findOrderByCodeOrPhone(String(valid["orderCode"]));
+    expect(stored).not.toBeNull();
+    expect(stored?.customerPhone).toBe(uniquePhone);
+    expect(stored?.status).toBe("pending");
+  });
+
+  it("đồng bộ loài hoa mới, bộ lọc danh mục tùy chỉnh và chuẩn hóa originalPrice > price", async () => {
+    const { createProduct } = await import("@/db/store");
+    const { filterShopProducts, getCategoryFilterConfig, shopFilterOptions, toShopProduct } =
+      await import("@/lib/shop-catalog");
+
+    const invalidDiscountProduct = await createProduct({
+      name: "Bó Ánh Tuyết Thử Nghiệm",
+      categorySlug: "hoa-bo-nghe-thuat",
+      price: 520000,
+      originalPrice: 480000,
+      stock: 5,
+      desc: "Sản phẩm kiểm thử lọc loài hoa mới và giá gốc không hợp lệ.",
+      species: ["Hoa Ánh Tuyết"],
+      colors: ["Trắng"],
+      scentProfile: "Mát dịu buổi sớm",
+    });
+    expect(invalidDiscountProduct.originalPrice).toBeNull();
+
+    const validDiscountProduct = await createProduct({
+      name: "Bó Ánh Tuyết Giảm Giá",
+      categorySlug: "hoa-bo-nghe-thuat",
+      price: 450000,
+      originalPrice: 600000,
+      stock: 4,
+      desc: "Sản phẩm kiểm thử giảm giá hợp lệ.",
+      species: ["Hoa Ánh Tuyết"],
+      colors: ["Kem"],
+    });
+    expect(validDiscountProduct.originalPrice).toBe(600000);
+
+    const shopItem1 = toShopProduct(invalidDiscountProduct);
+    const shopItem2 = toShopProduct(validDiscountProduct);
+    const options = shopFilterOptions([shopItem1, shopItem2], "flower", "hoa-bo-nghe-thuat");
+    expect(options).toContain("Hoa Ánh Tuyết");
+
+    const filtered = filterShopProducts([shopItem1, shopItem2], {
+      flower: ["Hoa Ánh Tuyết"],
+      color: ["Kem"],
+    });
+    expect(filtered.map((p) => p.id)).toEqual([shopItem2.id]);
+
+    const customCatCfg = getCategoryFilterConfig("danh-muc-tuy-chinh");
+    expect(customCatCfg.groups.some((g) => g.key === "flower")).toBe(true);
+    expect(customCatCfg.prices.length).toBeGreaterThan(0);
+  });
+
+  it("upsertCmsContent hỗ trợ cập nhật theo id và getAllTinHoaArticles không trùng lặp bài viết", async () => {
+    const { listCmsContents, upsertCmsContent } = await import("@/db/store");
+    const { getAllTinHoaArticles } = await import("@/lib/tinhoa-catalog");
+
+    const initialArticles = await getAllTinHoaArticles();
+    const slugSet = new Set(initialArticles.map((a) => a.slug));
+    expect(slugSet.size).toBe(initialArticles.length);
+
+    const created = await upsertCmsContent({
+      key: `bai-viet-kiem-thu-${Date.now()}`,
+      sectionType: "news",
+      title: "Tiêu đề nháp ban đầu",
+      subtitle: "Tóm tắt ban đầu",
+      body: "Nội dung chi tiết bài viết ban đầu.",
+      isPublished: true,
+    });
+    const edited = await upsertCmsContent({
+      id: created.id,
+      key: `${created.key}-da-sua`,
+      sectionType: "news",
+      title: "Tiêu đề sau khi chỉnh sửa",
+      subtitle: "Tóm tắt đã sửa",
+      body: "Nội dung chi tiết sau khi chỉnh sửa.",
+      isPublished: true,
+    });
+    expect(edited.id).toBe(created.id);
+    expect(edited.title).toBe("Tiêu đề sau khi chỉnh sửa");
+
+    const cmsAfter = await listCmsContents();
+    expect(cmsAfter.filter((c) => c.id === created.id).length).toBe(1);
+    const allAfter = await getAllTinHoaArticles();
+    expect(
+      allAfter.some((a) => a.slug === edited.key && a.title === "Tiêu đề sau khi chỉnh sửa"),
+    ).toBe(true);
+    expect(new Set(allAfter.map((a) => a.slug)).size).toBe(allAfter.length);
+  });
+
+  it("client modules chỉ dùng dot-notation cho biến NEXT_PUBLIC_* để Next.js inline đúng lúc build", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const firebaseClient = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/firebase-client.ts"),
+      "utf8",
+    );
+    const trackingMap = fs.readFileSync(
+      path.join(process.cwd(), "src/components/shop/DeliveryTrackingMap.tsx"),
+      "utf8",
+    );
+    expect(firebaseClient).not.toMatch(/process\.env\[["']NEXT_PUBLIC_/);
+    expect(trackingMap).not.toMatch(/process\.env\[["']NEXT_PUBLIC_/);
+    expect(firebaseClient).toContain("process.env.NEXT_PUBLIC_FIREBASE_API_KEY");
+    expect(trackingMap).toContain("process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY");
   });
 });

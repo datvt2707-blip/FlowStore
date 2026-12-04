@@ -7,6 +7,8 @@ import { SiteHeader } from "@/components/shop/SiteHeader";
 import { CartSheet } from "@/components/shop/CartSheet";
 import { FloatingChatWidget } from "@/components/shop/FloatingChatWidget";
 import { Toaster } from "@/components/ui/sonner";
+import { listCategories } from "@/db/store";
+import { SHOP_CATEGORIES } from "@/lib/shop-catalog";
 
 export const metadata: Metadata = {
   title: "Hương Ly — Hoa tươi cắt mỗi sáng, Hà Nội",
@@ -28,7 +30,20 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  let headerCategories: { slug: string; name: string }[] = SHOP_CATEGORIES.map((c) => ({
+    slug: c.slug,
+    name: c.name,
+  }));
+  try {
+    const liveCats = await listCategories(false);
+    if (liveCats.length > 0) {
+      headerCategories = liveCats.map((c) => ({ slug: c.slug, name: c.name }));
+    }
+  } catch {
+    // Keep fallback categories if DB is temporarily unreachable
+  }
+
   return (
     <html lang="vi" data-scroll-behavior="smooth">
       <head>
@@ -42,7 +57,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         <AuthProvider>
           <CartProvider>
-            <SiteHeader />
+            <SiteHeader initialCategories={headerCategories} />
             {children}
             <CartSheet />
             <FloatingChatWidget />

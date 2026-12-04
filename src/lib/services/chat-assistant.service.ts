@@ -1,5 +1,6 @@
 import { GoogleGenAI, Type, type Content, type FunctionDeclaration } from "@google/genai";
 import {
+  createOrder,
   findOrderByCodeOrPhone,
   getProductBySlug,
   getSiteSettings,
@@ -94,6 +95,7 @@ async function runTool(
   args: Record<string, unknown>,
   sessionKey?: string,
   collectedCards?: ChatProductCard[],
+  channelHint?: "web" | "zalo",
 ): Promise<Record<string, unknown>> {
   if (name === "search_products") {
     const keyword = String(args["keyword"] || "").trim();
@@ -199,6 +201,146 @@ async function runTool(
     };
   }
 
+  if (name === "create_zalo_order_lead") {
+    const query = String(args["product_id_or_name"] || "").trim();
+    const customerName = String(args["customer_name"] || "").trim();
+    const customerPhoneRaw = String(args["customer_phone"] || "").trim();
+    const customerPhoneDigits = customerPhoneRaw.replace(/[^0-9]/g, "");
+    const deliveryAddress = String(args["delivery_address"] || "").trim();
+    const qtyRaw = Number(args["quantity"] ?? 1);
+    const quantity = Number.isFinite(qtyRaw) ? Math.min(50, Math.max(1, Math.round(qtyRaw))) : 1;
+    const deliverySlot = String(args["delivery_slot"] || "").trim() || "Giao sớm nhất trong ngày";
+    const cardMessage = String(args["card_message"] || "").trim();
+    const extraNote = String(args["note"] || "").trim();
+    const orderChannel =
+      String(args["channel"] || channelHint || (sessionKey ? "zalo" : "web")).trim() || "zalo";
+
+    const missingFields: string[] = [];
+    if (!query) missingFields.push("mẫu hoa muốn đặt");
+    if (!customerName) missingFields.push("họ tên khách hàng");
+    if (customerPhoneDigits.length < 9) missingFields.push("số điện thoại (tối thiểu 9 số)");
+    if (deliveryAddress.length < 5) missingFields.push("địa chỉ nhận hoa");
+    if (missingFields.length > 0) {
+      return {
+        created: false,
+        missingFields,
+        message: `Chưa đủ thông tin để tạo đơn. Cần hỏi thêm khách: ${missingFields.join(", ")}.`,
+      };
+    }
+
+    let matched = await getProductBySlug(query);
+    if (!matched) {
+      const candidates = await listProducts({ q: query });
+      matched = candidates[0] ?? null;
+    }
+    if (!matched) {
+      return {
+        created: false,
+        message: `Không tìm thấy mẫu hoa khớp "${query}" trong kho. Vui lòng gọi search_products để kiểm tra lại tên/slug chính xác trước khi chốt đơn.`,
+      };
+    }
+    if (!matched.isPreorder && matched.stock <= 0) {
+      return {
+        created: false,
+        message: `Mẫu "${matched.name}" hiện tạm hết hoa trong ngày. Hãy gợi ý mẫu tương tự còn hàng cho khách.`,
+      };
+    }
+
+    const vnToday = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    const deliveryDate = String(args["delivery_date"] || "").trim() || vnToday;
+    const channelLabel = orderChannel === "zalo" ? "Zalo Bot" : "Trợ lý AI Website";
+
+    const order = await createOrder({
+      customerName,
+      customerPhone: customerPhoneRaw,
+      recipientName: customerName,
+      recipientPhone: customerPhoneRaw,
+      deliveryAddress,
+      deliveryDate,
+      deliverySlot,
+      deliveryType: "hỏa tốc",
+      ...(cardMessage ? { cardMessage } : {}),
+      orderNotes: [
+        `Đơn chốt tự động qua ${channelLabel}`,
+        sessionKey ? `Phiên: ${sessionKey}` : null,
+        extraNote || null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      wrappingPaper: "Giấy Kraft mộc",
+      paymentMethod: "cod",
+      items: [
+        {
+          productId: matched.id,
+          productName: matched.name,
+          variantLabel: "Tiêu chuẩn",
+          unitPrice: matched.price,
+          quantity,
+          productImage: matched.image,
+        },
+      ],
+    });
+
+    if (collectedCards) {
+      mergeProductCards(collectedCards, toProductCards([matched], 1));
+    }
+
+    if (sessionKey) {
+      await upsertChatSession({
+        externalUserId: sessionKey,
+        channel: orderChannel === "zalo" ? "zalo" : "web_assistant",
+        customerName,
+        customerPhone: customerPhoneRaw,
+        lastSummary: `Đơn ${order.orderCode} (${matched.name} x${quantity} · ${formatVnd(order.totalAmount)})`,
+      }).catch(() => null);
+    }
+
+    const siteBase = (
+      process.env["NEXT_PUBLIC_SITE_URL"]?.trim() || "https://www.shophuongly.id.vn"
+    ).replace(/\/$/, "");
+    const trackingUrl = `${siteBase}/tracuu?code=${encodeURIComponent(order.orderCode)}`;
+
+    await dispatchContactAlert({
+      kind: "order",
+      name: order.customerName,
+      phone: order.customerPhone,
+      topic: `Đơn ${order.orderCode} từ ${channelLabel}`,
+      message: [
+        `Mẫu hoa: ${matched.name} x${quantity} (${formatVnd(matched.price)})`,
+        `Tổng thanh toán (gồm ship): ${formatVnd(order.totalAmount)}`,
+        `Địa chỉ giao: ${order.deliveryAddress}`,
+        `Lịch giao: ${order.deliveryDate} (${order.deliverySlot})`,
+        cardMessage ? `Lời chúc thiệp: ${cardMessage}` : null,
+        extraNote ? `Ghi chú: ${extraNote}` : null,
+        `Theo dõi: ${trackingUrl}`,
+      ]
+        .filter(Boolean)
+        .join(" | "),
+    });
+
+    return {
+      created: true,
+      orderCode: order.orderCode,
+      productId: matched.id,
+      productSlug: matched.slug,
+      productName: matched.name,
+      quantity,
+      unitPrice: matched.price,
+      subtotal: order.subtotal,
+      shippingFee: order.shippingFee,
+      totalAmount: order.totalAmount,
+      totalFormatted: formatVnd(order.totalAmount),
+      status: "Chờ xác nhận",
+      trackingUrl,
+      quickContactUrl: `${siteBase}/lienhe?sanpham=${encodeURIComponent(matched.slug)}&kenh=${encodeURIComponent(orderChannel)}`,
+    };
+  }
+
   return { error: `Unknown tool: ${name}` };
 }
 
@@ -246,6 +388,33 @@ const GEMINI_TOOLS: FunctionDeclaration[] = [
         subtotal: { type: Type.NUMBER, description: "Tổng tiền hàng tạm tính (VND)" },
       },
       required: ["subtotal"],
+    },
+  },
+  {
+    name: "create_zalo_order_lead",
+    description:
+      "Tạo đơn hàng thật ở trạng thái Chờ xác nhận vào Supabase DB và gửi thông báo ngay tới nhóm Telegram vận hành khi khách xác nhận đặt mẫu hoa cụ thể và đã cung cấp đủ: Họ tên, Số điện thoại, Địa chỉ giao hoa.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        product_id_or_name: {
+          type: Type.STRING,
+          description: "Slug, ID hoặc tên chính xác của mẫu hoa từ search_products",
+        },
+        quantity: { type: Type.NUMBER, description: "Số lượng bó/lẵng (mặc định 1)" },
+        customer_name: { type: Type.STRING, description: "Họ và tên khách hàng / người nhận" },
+        customer_phone: { type: Type.STRING, description: "Số điện thoại liên hệ nhận hoa" },
+        delivery_address: { type: Type.STRING, description: "Địa chỉ giao hoa chi tiết" },
+        delivery_date: {
+          type: Type.STRING,
+          description: "Ngày giao định dạng YYYY-MM-DD (tùy chọn)",
+        },
+        delivery_slot: { type: Type.STRING, description: "Khung giờ giao mong muốn (tùy chọn)" },
+        card_message: { type: Type.STRING, description: "Nội dung ghi thiệp (tùy chọn)" },
+        note: { type: Type.STRING, description: "Ghi chú thêm của khách (tùy chọn)" },
+        channel: { type: Type.STRING, description: "Kênh phát sinh: zalo hoặc web" },
+      },
+      required: ["product_id_or_name", "customer_name", "customer_phone", "delivery_address"],
     },
   },
   {
@@ -310,6 +479,30 @@ const OPENAI_STYLE_TOOLS = [
   {
     type: "function" as const,
     function: {
+      name: "create_zalo_order_lead",
+      description:
+        "Tạo đơn hàng thật ở trạng thái Chờ xác nhận vào DB và bắn thông báo ngay về Telegram vận hành khi khách xác nhận đặt và đã cung cấp Họ tên, SĐT, Địa chỉ giao hoa.",
+      parameters: {
+        type: "object",
+        properties: {
+          product_id_or_name: { type: "string" },
+          quantity: { type: "number" },
+          customer_name: { type: "string" },
+          customer_phone: { type: "string" },
+          delivery_address: { type: "string" },
+          delivery_date: { type: "string" },
+          delivery_slot: { type: "string" },
+          card_message: { type: "string" },
+          note: { type: "string" },
+          channel: { type: "string" },
+        },
+        required: ["product_id_or_name", "customer_name", "customer_phone", "delivery_address"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
       name: "escalate_to_human",
       description: "Chuyển tiếp ca khó, đổi trả, khiếu nại hoặc khách muốn gặp nhân viên thật.",
       parameters: {
@@ -329,7 +522,8 @@ function buildSystemInstruction(context?: AssistantPageContext): string {
     "Bạn là Ly — người thợ hoa thân thiện và am hiểu tại Tiệm Hoa Phố Cổ Hương Ly (17 phố Ngũ Nhạc, Hoàng Mai, Hà Nội; Hotline & Zalo: 0964 851 720; mở cửa 7h00–21h00 mỗi ngày).",
     "CÁCH TRÒ CHUYỆN TỰ NHIÊN: Hãy trả lời gần gũi, tinh tế, linh hoạt theo đúng ngữ khí của khách (xưng 'mình/Hương Ly' và gọi 'bạn', tự nhiên như một người bạn sành hoa ngoài đời — tương tự cách ChatGPT/Claude trò chuyện). Tuyệt đối KHÔNG mở đầu bằng câu chào rập khuôn 'Chào bạn đến với Hương Ly... Mình có thể tra cứu...' khi khách đang hỏi trực tiếp vào vấn đề.",
     "LUẬT CỨNG CHỐNG BỊA ĐẶT: Chỉ trả lời giá bán, tồn kho, tầng hương, tình trạng đơn hàng và phí vận chuyển dựa trên dữ liệu trả về từ Tools hoặc ngữ cảnh sản phẩm đang xem. Nếu Tool không tìm thấy dữ liệu hoặc hết hàng, nói thẳng một cách nhẹ nhàng và gợi ý mẫu tương tự có sẵn, tuyệt đối không bịa giá hay mã giảm giá.",
-    "KHI TƯ VẤN CHỌN HOA / QUÀ TẶNG / NẾN THƠM / HOA KHÔ / PHỤ KIỆN: Luôn gọi tool search_products để lấy dữ liệu thật trong kho, giải thích ngắn gọn vì sao mẫu đó hợp với nhu cầu khách hỏi; giao diện sẽ tự đính kèm thẻ sản phẩm (ảnh + giá + nút thêm giỏ) ngay dưới câu trả lời.",
+    "KHI TƯ VẤN CHỌN HOA / QUÀ TẶNG / NẾN THƠM / HOA KHÔ / PHỤ KIỆN: Luôn gọi tool search_products để lấy dữ liệu thật trong kho, giải thích ngắn gọn vì sao mẫu đó hợp với nhu cầu khách hỏi; giao diện sẽ tự đính kèm thẻ sản phẩm (ảnh + giá + nút thêm giỏ) hoặc link đặt nhanh /lienhe?sanpham=<slug>&kenh=zalo ngay dưới câu trả lời.",
+    "KHI KHÁCH MUỐN ĐẶT ĐƠN TRỰC TIẾP: Nếu khách chưa cung cấp đủ (1) Họ tên, (2) SĐT, (3) Địa chỉ giao hoa, hãy mời khách điền link đặt nhanh hoặc nhắn lại đủ 3 thông tin trên. Ngay khi khách đã nhắn đủ Họ tên + SĐT + Địa chỉ cho mẫu hoa đã chọn, BẮT BUỘC gọi tool create_zalo_order_lead để ghi nhận đơn thật vào DB và báo nhóm Telegram vận hành, sau đó báo lại đúng mã đơn vừa tạo.",
     "Định dạng súc tích 3–5 câu, dễ đọc (có thể **in đậm** tên sản phẩm/giá tiền, dùng gạch đầu dòng ngắn khi so sánh 2–3 lựa chọn, không dùng tiêu đề # cỡ lớn hay emoji sặc sỡ).",
     "Nếu khách nhắn nội dung liên quan đổi trả, hoa héo, khiếu nại hoặc muốn gặp nhân viên thật, gọi ngay tool escalate_to_human.",
   ];
@@ -421,6 +615,7 @@ export async function askFloristAssistant(input: {
   productContext?: AssistantProductContext | null;
   pageContext?: AssistantPageContext | null;
   sessionKey?: string;
+  channel?: "web" | "zalo";
 }): Promise<{ reply: string; engine: AiEngineKey; products?: ChatProductCard[] }> {
   const cleanMsg = input.message.trim();
   let resolvedProductContext: AssistantProductContext | null = input.productContext ?? null;
@@ -464,6 +659,7 @@ export async function askFloristAssistant(input: {
       { reason: `${sensitive} — "${cleanMsg}"` },
       input.sessionKey,
       collectedCards,
+      input.channel,
     );
   }
 
@@ -517,6 +713,7 @@ export async function askFloristAssistant(input: {
                     (c.args as Record<string, unknown>) ?? {},
                     input.sessionKey,
                     collectedCards,
+                    input.channel,
                   ),
                 },
               })),
@@ -604,6 +801,7 @@ export async function askFloristAssistant(input: {
                 parsedArgs,
                 input.sessionKey,
                 collectedCards,
+                input.channel,
               );
               messages.push({
                 role: "tool",
@@ -680,7 +878,13 @@ export async function askFloristAssistant(input: {
               type: "tool_result",
               tool_use_id: tu.id,
               content: JSON.stringify(
-                await runTool(tu.name!, tu.input ?? {}, input.sessionKey, collectedCards),
+                await runTool(
+                  tu.name!,
+                  tu.input ?? {},
+                  input.sessionKey,
+                  collectedCards,
+                  input.channel,
+                ),
               ),
             })),
           );
@@ -980,3 +1184,5 @@ export async function askFloristAssistant(input: {
     reply: `Chào bạn đến với Hương Ly · Tiệm Hoa Phố Cổ (17 phố Ngũ Nhạc, Hà Nội). Mình có thể gợi ý hoa tươi, hoa khô, nến sáp thơm & phụ kiện theo ngân sách, hoặc kiểm tra mã đơn (VD: HL261101). Bạn đang tìm món quà cho dịp nào hoặc tầm giá khoảng bao nhiêu ạ?`,
   };
 }
+
+export const executeAssistantTool = runTool;

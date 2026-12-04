@@ -150,6 +150,15 @@ function parseFromHeader(rawFrom: string): { name: string; email: string } {
   };
 }
 
+function formatRfc2047From(fromObj: { name: string; email: string }): string {
+  const hasNonAscii = /[^\x20-\x7E]/.test(fromObj.name);
+  if (!hasNonAscii) {
+    return `${fromObj.name} <${fromObj.email}>`;
+  }
+  const encoded = Buffer.from(fromObj.name, "utf8").toString("base64");
+  return `=?UTF-8?B?${encoded}?= <${fromObj.email}>`;
+}
+
 export function buildPhoCoEmailHtml(input: {
   eyebrow?: string;
   heading: string;
@@ -158,26 +167,32 @@ export function buildPhoCoEmailHtml(input: {
   ctaLabel?: string;
   ctaUrl?: string;
 }): string {
+  const sansFont =
+    "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
+  const serifFont = "'Times New Roman','Noto Serif',Times,serif";
   const bodyHtml = input.paragraphs
-    .map((p) => `<p style="margin:0 0 12px;line-height:1.65;font-size:14px;">${p}</p>`)
+    .map(
+      (p) =>
+        `<p style="margin:0 0 12px;line-height:1.65;font-size:14px;font-family:${sansFont};color:#24402f;">${p}</p>`,
+    )
     .join("");
   const highlight = input.highlightBox
-    ? `<div style="margin:18px 0;padding:16px 18px;border:1px dashed #a9873f;background:#f7f1e3;font-size:20px;font-weight:bold;letter-spacing:3px;text-align:center;color:#24402f;">${input.highlightBox}</div>`
+    ? `<div style="margin:18px 0;padding:16px 18px;border:1px dashed #a9873f;background:#f7f1e3;font-family:${serifFont};font-size:22px;font-weight:bold;letter-spacing:4px;text-align:center;color:#24402f;">${input.highlightBox}</div>`
     : "";
   const cta =
     input.ctaLabel && input.ctaUrl
-      ? `<p style="margin:20px 0 0;"><a href="${input.ctaUrl}" style="display:inline-block;padding:11px 22px;background:#24402f;color:#ede4d0;text-decoration:none;font-size:12px;letter-spacing:2px;text-transform:uppercase;">${input.ctaLabel}</a></p>`
+      ? `<p style="margin:20px 0 0;"><a href="${input.ctaUrl}" style="display:inline-block;padding:11px 22px;background:#24402f;color:#ede4d0;text-decoration:none;font-family:${sansFont};font-size:12px;font-weight:600;letter-spacing:1.8px;text-transform:uppercase;">${input.ctaLabel}</a></p>`
       : "";
 
-  return `<div style="font-family:Georgia,serif;background:#ede4d0;color:#24402f;padding:28px;border:1px solid #a9873f;max-width:580px;margin:0 auto;">
-    <p style="font-size:11px;letter-spacing:2.5px;text-transform:uppercase;color:#a9873f;margin:0;">${input.eyebrow || "Hương Ly · 17 Phố Ngũ Nhạc, Hà Nội"}</p>
-    <h2 style="margin:12px 0 16px;font-size:22px;font-weight:normal;color:#24402f;">${input.heading}</h2>
+  return `<!doctype html><html lang="vi"><head><meta charset="UTF-8" /></head><body style="margin:0;padding:12px;background:#f9f6ef;"><div style="font-family:${sansFont};background:#ede4d0;color:#24402f;padding:28px;border:1px solid #a9873f;max-width:580px;margin:0 auto;">
+    <p style="font-family:${sansFont};font-size:11px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:#8c6d2c;margin:0;">${input.eyebrow || "Hương Ly · 17 Phố Ngũ Nhạc, Hà Nội"}</p>
+    <h2 style="margin:12px 0 16px;font-family:${serifFont};font-size:23px;font-weight:bold;color:#24402f;line-height:1.35;">${input.heading}</h2>
     ${bodyHtml}
     ${highlight}
     ${cta}
     <hr style="border:none;border-top:1px solid #d7cbb3;margin:22px 0 14px;" />
-    <p style="margin:0;font-size:12px;color:#5c685e;">Hotline & Zalo đặt hoa: 0964 851 720 · Mở cửa 7h00 – 21h00 mỗi ngày</p>
-  </div>`;
+    <p style="margin:0;font-family:${sansFont};font-size:12px;color:#5c685e;">Hotline &amp; Zalo đặt hoa: 0964 851 720 · Mở cửa 7h00 – 21h00 mỗi ngày</p>
+  </div></body></html>`;
 }
 
 async function dispatchViaSingleProvider(
@@ -352,7 +367,7 @@ async function dispatchViaSingleProvider(
       const base = /\/v\d+$/i.test(rawBase) ? rawBase : `${rawBase}/v3`;
       const auth = Buffer.from(`api:${process.env["MAILGUN_API_KEY"]!.trim()}`).toString("base64");
       const form = new URLSearchParams();
-      form.set("from", input.fromRaw);
+      form.set("from", formatRfc2047From(input.fromObj));
       form.set("to", input.to.trim());
       form.set("subject", input.subject);
       form.set("html", input.html);
@@ -362,7 +377,7 @@ async function dispatchViaSingleProvider(
         method: "POST",
         headers: {
           Authorization: `Basic ${auth}`,
-          "Content-Type": "application/x-www-form-urlencoded",
+          "Content-Type": "application/x-www-form-urlencoded; charset=utf-8",
         },
         body: form.toString(),
       });
@@ -389,7 +404,7 @@ async function dispatchViaSingleProvider(
       },
     });
     await transporter.sendMail({
-      from: input.fromRaw,
+      from: { name: input.fromObj.name, address: input.fromObj.email },
       to: input.to.trim(),
       subject: input.subject,
       html: input.html,

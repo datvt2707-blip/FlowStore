@@ -7,19 +7,29 @@ import { SiteFooter } from "./SiteFooter";
 import { ShopProductCard } from "./ShopProductCard";
 import {
   SHOP_CATEGORIES,
-  SHOP_FILTERS,
   filterShopProducts,
-  shopProducts,
-  shopFilterOptions,
   flowerFilterLabel,
-  type ShopSlug,
+  getCategoryFilterConfig,
+  matchesProductAttr,
+  shopFilterOptions,
+  shopProducts,
+  type ShopCategoryItem,
+  type ShopProduct,
 } from "@/lib/shop-catalog";
 import { useCart } from "@/lib/cart";
 
-export function ShopCategoryPage({ slug }: { slug: ShopSlug }) {
-  const category = SHOP_CATEGORIES.find((c) => c.slug === slug);
-  const config = SHOP_FILTERS[slug];
-  const items = shopProducts.filter((p) => p.shop === slug);
+export function ShopCategoryPage({
+  slug,
+  category: categoryProp,
+  items: itemsProp,
+}: {
+  slug: string;
+  category?: ShopCategoryItem;
+  items?: ShopProduct[];
+}) {
+  const category = categoryProp ?? SHOP_CATEGORIES.find((c) => c.slug === slug);
+  const config = getCategoryFilterConfig(slug);
+  const items = itemsProp ?? shopProducts.filter((p) => p.shop === slug);
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [price, setPrice] = useState<number | undefined>();
   const { add } = useCart();
@@ -70,24 +80,28 @@ export function ShopCategoryPage({ slug }: { slug: ShopSlug }) {
                   </Button>
                 )}
               </div>
-              {config.groups.map((group) => (
-                <fieldset key={group.key}>
-                  <legend>{group.title}</legend>
-                  {shopFilterOptions(items, group.key, slug).map((value) => (
-                    <label key={value} className="shop-check">
-                      <input
-                        type="checkbox"
-                        checked={selected[group.key]?.includes(value) ?? false}
-                        onChange={() => toggle(group.key, value)}
-                      />
-                      <span>{flowerFilterLabel(value)}</span>
-                      <small>
-                        {items.filter((p) => p.attrs[group.key]?.includes(value)).length}
-                      </small>
-                    </label>
-                  ))}
-                </fieldset>
-              ))}
+              {config.groups.map((group) => {
+                const options = shopFilterOptions(items, group.key, slug);
+                if (options.length === 0) return null;
+                return (
+                  <fieldset key={group.key}>
+                    <legend>{group.title}</legend>
+                    {options.map((value) => (
+                      <label key={value} className="shop-check">
+                        <input
+                          type="checkbox"
+                          checked={selected[group.key]?.includes(value) ?? false}
+                          onChange={() => toggle(group.key, value)}
+                        />
+                        <span>{flowerFilterLabel(value)}</span>
+                        <small>
+                          {items.filter((p) => matchesProductAttr(p, group.key, value)).length}
+                        </small>
+                      </label>
+                    ))}
+                  </fieldset>
+                );
+              })}
               <fieldset>
                 <legend>Khoảng giá</legend>
                 <label className="shop-check">
@@ -119,7 +133,12 @@ export function ShopCategoryPage({ slug }: { slug: ShopSlug }) {
               {list.length ? (
                 <div className="shop-grid">
                   {list.map((p) => (
-                    <ShopProductCard key={p.id} product={p} onAdd={() => add(p)} />
+                    <ShopProductCard
+                      key={p.id}
+                      product={p}
+                      category={category}
+                      onAdd={() => add(p)}
+                    />
                   ))}
                 </div>
               ) : (

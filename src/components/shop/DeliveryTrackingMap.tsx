@@ -134,8 +134,8 @@ function InteractiveGoogleMapInner(props: DeliveryTrackingMapProps) {
 }
 
 export function DeliveryTrackingMap(props: DeliveryTrackingMapProps) {
-  const apiKey = (process.env["NEXT_PUBLIC_GOOGLE_MAPS_API_KEY"] ?? "").trim();
-  const envProvider = process.env["NEXT_PUBLIC_MAP_PROVIDER"] ?? "auto";
+  const apiKey = (process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? "").trim();
+  const envProvider = process.env.NEXT_PUBLIC_MAP_PROVIDER ?? "auto";
   const provider = resolveMapProvider(envProvider, apiKey);
 
   if (provider === "leaflet") {

@@ -5,14 +5,22 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ShopProductCard } from "./ShopProductCard";
-import { SHOP_CATEGORIES, shopProducts } from "@/lib/shop-catalog";
+import { shopProducts, type ShopCategoryItem, type ShopProduct } from "@/lib/shop-catalog";
 import { useCart } from "@/lib/cart";
 
-export function ShopRail({ category }: { category: (typeof SHOP_CATEGORIES)[number] }) {
+export function ShopRail({
+  category,
+  products,
+}: {
+  category: ShopCategoryItem;
+  products?: ShopProduct[];
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const { add } = useCart();
   const [edges, setEdges] = useState({ start: true, end: false });
-  const items = shopProducts.filter((p) => p.shop === category.slug);
+  const source = products ?? shopProducts;
+  const items = source.filter((p) => p.shop === category.slug);
+
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
@@ -29,7 +37,8 @@ export function ShopRail({ category }: { category: (typeof SHOP_CATEGORIES)[numb
       observer.disconnect();
       node.removeEventListener("scroll", sync);
     };
-  }, []);
+  }, [items.length]);
+
   function scroll(direction: number) {
     const node = ref.current;
     if (!node) return;
@@ -40,6 +49,7 @@ export function ShopRail({ category }: { category: (typeof SHOP_CATEGORIES)[numb
         : "smooth",
     });
   }
+
   return (
     <section className="shop-category-row" aria-labelledby={`row-${category.slug}`}>
       <header className="shop-row-heading">
@@ -78,9 +88,18 @@ export function ShopRail({ category }: { category: (typeof SHOP_CATEGORIES)[numb
         </div>
       </header>
       <div ref={ref} className="shop-rail" role="region" aria-label={category.name} tabIndex={0}>
-        {items.map((p) => (
-          <ShopProductCard key={p.id} product={p} onAdd={() => add(p)} />
-        ))}
+        {items.length > 0 ? (
+          items.map((p) => (
+            <ShopProductCard key={p.id} product={p} category={category} onAdd={() => add(p)} />
+          ))
+        ) : (
+          <div className="border border-[#a9873f]/35 bg-[#e3d8c1]/60 p-6 text-xs text-[#24402f]/80 rounded-none">
+            <p>Các mẫu hoa trong danh mục {category.name} đang được nghệ nhân cập nhật thêm.</p>
+            <Link href="/lienhe" className="mt-2 inline-block underline underline-offset-4">
+              Nhắn tiệm đặt mẫu riêng →
+            </Link>
+          </div>
+        )}
       </div>
     </section>
   );

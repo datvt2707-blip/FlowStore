@@ -8,6 +8,7 @@ import {
   Hand,
   Lock,
   MessageSquareText,
+  Pencil,
   Printer,
   ShieldAlert,
   ShieldCheck,
@@ -479,6 +480,7 @@ export function AdminCmsView({
   cmsContents: CmsContentRecord[];
   onReload: () => Promise<void>;
 }) {
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [key, setKey] = useState("");
   const [sectionType, setSectionType] = useState<CmsContentRecord["sectionType"]>("news");
   const [title, setTitle] = useState("");
@@ -486,6 +488,26 @@ export function AdminCmsView({
   const [imageUrl, setImageUrl] = useState("");
   const [uploadingCover, setUploadingCover] = useState(false);
   const [body, setBody] = useState("");
+
+  function startEdit(c: CmsContentRecord) {
+    setEditingId(c.id);
+    setKey(c.key);
+    setSectionType(c.sectionType);
+    setTitle(c.title);
+    setSubtitle(c.subtitle || "");
+    setImageUrl(c.imageUrl || "");
+    setBody(c.body);
+  }
+
+  function resetForm() {
+    setEditingId(null);
+    setKey("");
+    setSectionType("news");
+    setTitle("");
+    setSubtitle("");
+    setImageUrl("");
+    setBody("");
+  }
 
   async function handleCoverUpload(file: File | null) {
     if (!file) return;
@@ -515,6 +537,7 @@ export function AdminCmsView({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        ...(editingId ? { id: editingId } : {}),
         key,
         sectionType,
         title,
@@ -528,17 +551,15 @@ export function AdminCmsView({
       toast.error("Chưa lưu được bài viết CMS.");
       return;
     }
-    toast.success("Đã cập nhật nội dung CMS.");
-    setKey("");
-    setTitle("");
-    setSubtitle("");
-    setImageUrl("");
-    setBody("");
+    toast.success(editingId ? "Đã cập nhật bài viết CMS." : "Đã xuất bản nội dung CMS.");
+    resetForm();
     await onReload();
   }
 
   async function removeCms(id: string) {
     await fetch(`/api/admin/cms?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (editingId === id) resetForm();
+    toast.success("Đã xóa bài viết CMS.");
     await onReload();
   }
 
@@ -548,7 +569,20 @@ export function AdminCmsView({
         onSubmit={saveCms}
         className="border border-[#a9873f]/40 bg-[#ede4d0] p-5 text-xs lg:col-span-5 space-y-3 rounded-none"
       >
-        <h2 className="font-display text-2xl text-[#24402f]">Biên Tập Nội Dung Website</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-2xl text-[#24402f]">
+            {editingId ? "Chỉnh Sửa Nội Dung" : "Biên Tập Nội Dung Website"}
+          </h2>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="border border-[#24402f]/40 px-2 py-1 text-[11px] hover:bg-[#24402f] hover:text-[#ede4d0] rounded-none"
+            >
+              Hủy sửa
+            </button>
+          )}
+        </div>
         <input
           required
           value={key}
@@ -619,7 +653,7 @@ export function AdminCmsView({
           className="w-full border border-[#a9873f]/50 bg-[#f6f1e4] p-3 rounded-none"
         />
         <Button type="submit" className="w-full bg-[#24402f] text-[#ede4d0] rounded-none">
-          Xuất bản nội dung
+          {editingId ? "Lưu cập nhật bài viết" : "Xuất bản nội dung"}
         </Button>
       </form>
 
@@ -630,7 +664,11 @@ export function AdminCmsView({
         {cmsContents.map((c) => (
           <div
             key={c.id}
-            className="flex items-start justify-between gap-3 border border-[#a9873f]/35 bg-[#f6f1e4] p-4 text-xs rounded-none"
+            className={`flex items-start justify-between gap-3 border p-4 text-xs rounded-none ${
+              editingId === c.id
+                ? "border-[#24402f] bg-[#e3d8c1]"
+                : "border-[#a9873f]/35 bg-[#f6f1e4]"
+            }`}
           >
             <div className="flex items-start gap-3">
               {c.imageUrl ? (
@@ -648,13 +686,24 @@ export function AdminCmsView({
                 <p className="mt-1 line-clamp-3 text-[#24402f]/75">{c.body}</p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => removeCms(c.id)}
-              className="border border-[#8f2f29]/40 p-1.5 text-[#8f2f29] rounded-none"
-            >
-              <Trash2 size={13} />
-            </button>
+            <div className="flex shrink-0 gap-1.5">
+              <button
+                type="button"
+                aria-label="Chỉnh sửa nội dung"
+                onClick={() => startEdit(c)}
+                className="border border-[#24402f]/40 p-1.5 text-[#24402f] hover:bg-[#24402f] hover:text-[#ede4d0] rounded-none"
+              >
+                <Pencil size={13} />
+              </button>
+              <button
+                type="button"
+                aria-label="Xóa nội dung"
+                onClick={() => removeCms(c.id)}
+                className="border border-[#8f2f29]/40 p-1.5 text-[#8f2f29] hover:bg-[#8f2f29] hover:text-[#ede4d0] rounded-none"
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
           </div>
         ))}
       </div>

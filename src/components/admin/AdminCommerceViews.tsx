@@ -24,7 +24,7 @@ import type {
   OrderStatusHistoryRecord,
   ProductRecord,
 } from "@/db/store";
-import { formatVnd } from "@/lib/data";
+import { formatVnd, speciesList } from "@/lib/data";
 import { Button } from "@/components/ui/button";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { InvoiceDocument } from "@/components/shop/InvoiceDocument";
@@ -54,11 +54,16 @@ export function AdminProductsView({
   const [stock, setStock] = useState("15");
   const [tag, setTag] = useState("");
   const [desc, setDesc] = useState("");
+  const [speciesInput, setSpeciesInput] = useState("");
+  const [colorsInput, setColorsInput] = useState("");
+  const [scentProfileInput, setScentProfileInput] = useState("Thanh khiết tự nhiên");
   const [imageUrl, setImageUrl] = useState("");
   const [uploadingImage, setUploadingImage] = useState(false);
   const [isVisible, setIsVisible] = useState(true);
   const [isBestseller, setIsBestseller] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const quickSpeciesOptions = speciesList.filter((s) => s !== "Tất cả");
 
   function openCreate() {
     setEditing(null);
@@ -71,6 +76,9 @@ export function AdminProductsView({
     setStock("15");
     setTag("Mới về");
     setDesc("Tuyển chọn hoa tươi cắt sáng sớm theo phong vị Phố Cổ.");
+    setSpeciesInput("");
+    setColorsInput("");
+    setScentProfileInput("Thanh khiết tự nhiên");
     setImageUrl("");
     setIsVisible(true);
     setIsBestseller(false);
@@ -88,10 +96,25 @@ export function AdminProductsView({
     setStock(String(p.stock));
     setTag(p.tag || "");
     setDesc(p.desc);
+    setSpeciesInput(p.species.join(", "));
+    setColorsInput(p.colors.join(", "));
+    setScentProfileInput(p.scentProfile || "Thanh khiết tự nhiên");
     setImageUrl(p.image || "");
     setIsVisible(p.isVisible);
     setIsBestseller(p.isBestseller);
     setModalOpen(true);
+  }
+
+  function toggleQuickSpecies(sp: string) {
+    const current = speciesInput
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const exists = current.some((item) => item.toLowerCase() === sp.toLowerCase());
+    const next = exists
+      ? current.filter((item) => item.toLowerCase() !== sp.toLowerCase())
+      : [...current, sp];
+    setSpeciesInput(next.join(", "));
   }
 
   async function handleProductImageUpload(file: File | null) {
@@ -118,11 +141,30 @@ export function AdminProductsView({
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    const numPrice = Number(price || 0);
+    const hasOrig = originalPrice.trim().length > 0;
+    const numOrig = hasOrig ? Number(originalPrice) : null;
+    if (hasOrig && (!Number.isFinite(numOrig) || (numOrig ?? 0) <= numPrice)) {
+      toast.error(
+        "Giá gạch (giá gốc) phải lớn hơn giá bán. Nếu không giảm giá, hãy để trống ô Giá gạch.",
+      );
+      return;
+    }
+
     setSaving(true);
     try {
       const url = editing ? `/api/products/${encodeURIComponent(editing.id)}` : "/api/products";
       const method = editing ? "PATCH" : "POST";
       const cleanImg = imageUrl.trim();
+      const speciesArr = speciesInput
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const colorsArr = colorsInput
+        .split(",")
+        .map((c) => c.trim())
+        .filter(Boolean);
+
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
@@ -131,11 +173,14 @@ export function AdminProductsView({
           name: name.trim(),
           categorySlug: catSlug,
           costPrice: Number(costPrice || 0),
-          price: Number(price || 0),
-          originalPrice: originalPrice.trim() ? Number(originalPrice) : null,
+          price: numPrice,
+          originalPrice: numOrig,
           stock: Number(stock || 0),
           tag: tag.trim() || null,
           desc: desc.trim(),
+          species: speciesArr,
+          colors: colorsArr,
+          scentProfile: scentProfileInput.trim() || "Thanh khiết tự nhiên",
           ...(cleanImg ? { image: cleanImg, thumb: cleanImg } : {}),
           isVisible,
           isBestseller,
@@ -216,7 +261,17 @@ export function AdminProductsView({
                 <td className="p-3 text-right tabular-nums text-[#24402f]/75">
                   {formatVnd(p.costPrice)}
                 </td>
-                <td className="p-3 text-right font-semibold tabular-nums">{formatVnd(p.price)}</td>
+                <td className="p-3 text-right font-semibold tabular-nums">
+                  <span>{formatVnd(p.price)}</span>
+                  {p.originalPrice && p.originalPrice > p.price ? (
+                    <span className="block text-[10px] font-normal text-[#8f2f29]">
+                      <span className="line-through text-[#24402f]/50">
+                        {formatVnd(p.originalPrice)}
+                      </span>{" "}
+                      (-{Math.round(((p.originalPrice - p.price) / p.originalPrice) * 100)}%)
+                    </span>
+                  ) : null}
+                </td>
                 <td
                   className={`p-3 text-right font-medium tabular-nums ${p.stock <= 5 ? "text-[#8f2f29]" : ""}`}
                 >
@@ -324,12 +379,27 @@ export function AdminProductsView({
                 />
               </div>
               <div>
-                <label className="block uppercase text-[#24402f]/70">Giá gạch (nếu giảm giá)</label>
+                <label className="block uppercase text-[#24402f]/70">
+                  Giá gạch / Giá gốc (tùy chọn)
+                </label>
                 <CurrencyInput
                   value={originalPrice}
                   onValueChange={(clean) => setOriginalPrice(clean)}
                   className="mt-1 h-10 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 rounded-none"
                 />
+                {originalPrice.trim() && Number(originalPrice) > Number(price || 0) ? (
+                  <p className="mt-1 text-[10px] font-medium text-[#24402f]">
+                    Giảm{" "}
+                    {Math.round(
+                      ((Number(originalPrice) - Number(price || 0)) / Number(originalPrice)) * 100,
+                    )}
+                    % so với giá niêm yết
+                  </p>
+                ) : originalPrice.trim() ? (
+                  <p className="mt-1 text-[10px] text-[#8f2f29]">
+                    Phải lớn hơn giá bán ({formatVnd(Number(price || 0))})
+                  </p>
+                ) : null}
               </div>
               <div>
                 <label className="block uppercase text-[#24402f]/70">Tồn kho *</label>
@@ -339,6 +409,57 @@ export function AdminProductsView({
                   value={stock}
                   onChange={(e) => setStock(e.target.value)}
                   className="mt-1 h-10 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 rounded-none tabular-nums"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block uppercase text-[#24402f]/70">
+                  Loài hoa chủ đạo (cách nhau dấu phẩy, hỗ trợ lọc trên Cửa hàng)
+                </label>
+                <input
+                  value={speciesInput}
+                  onChange={(e) => setSpeciesInput(e.target.value)}
+                  placeholder="Ví dụ: Hoa hồng, Hoa Ánh Tuyết"
+                  className="mt-1 h-10 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 rounded-none"
+                />
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {quickSpeciesOptions.map((sp) => {
+                    const selectedSp = speciesInput
+                      .split(",")
+                      .map((x) => x.trim().toLowerCase())
+                      .includes(sp.toLowerCase());
+                    return (
+                      <button
+                        key={sp}
+                        type="button"
+                        onClick={() => toggleQuickSpecies(sp)}
+                        className={`border px-2 py-0.5 text-[10px] transition rounded-none ${
+                          selectedSp
+                            ? "border-[#24402f] bg-[#24402f] text-[#ede4d0]"
+                            : "border-[#a9873f]/40 bg-[#f6f1e4] text-[#24402f] hover:border-[#24402f]"
+                        }`}
+                      >
+                        {sp}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <label className="block uppercase text-[#24402f]/70">Tông màu sắc</label>
+                <input
+                  value={colorsInput}
+                  onChange={(e) => setColorsInput(e.target.value)}
+                  placeholder="Ví dụ: Trắng, Hồng phấn, Kem"
+                  className="mt-1 h-10 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 rounded-none"
+                />
+              </div>
+              <div>
+                <label className="block uppercase text-[#24402f]/70">Tầng hương / Đặc trưng</label>
+                <input
+                  value={scentProfileInput}
+                  onChange={(e) => setScentProfileInput(e.target.value)}
+                  placeholder="Thanh khiết tự nhiên"
+                  className="mt-1 h-10 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 rounded-none"
                 />
               </div>
               <div className="sm:col-span-2">

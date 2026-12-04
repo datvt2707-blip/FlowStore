@@ -1,19 +1,40 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { MessageSquare, PhoneCall, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { MessageSquare, PhoneCall, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { SiteFooter } from "@/components/shop/SiteFooter";
 import { CurrencyInput } from "@/components/ui/currency-input";
-import { categories, streets } from "@/lib/data";
+import { categories, formatVnd, streets } from "@/lib/data";
 
-export default function LienHePage() {
+type PrefilledProduct = {
+  id: string;
+  slug: string;
+  name: string;
+  price: number;
+  originalPrice: number | null;
+  image: string;
+  categoryName: string;
+  species: string[];
+};
+
+function LienHeContent() {
+  const searchParams = useSearchParams();
+  const sanphamParam = searchParams.get("sanpham")?.trim() || "";
+  const kenhParam = searchParams.get("kenh")?.trim() || "";
+
   const [formTab, setFormTab] = useState<"contact" | "custom">("contact");
+  const [selectedProduct, setSelectedProduct] = useState<PrefilledProduct | null>(null);
+  const [topicOptions, setTopicOptions] = useState<string[]>(() =>
+    categories.filter((c) => c !== "Tất cả"),
+  );
 
   // Contact form state
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [topic, setTopic] = useState<string>(categories[0]!);
+  const [topic, setTopic] = useState<string>(categories[1] || "Hoa bó");
   const [msg, setMsg] = useState("");
   const [sendingContact, setSendingContact] = useState(false);
 
@@ -28,28 +49,87 @@ export default function LienHePage() {
   const [cDesc, setCDesc] = useState("");
   const [sendingCustom, setSendingCustom] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    fetch("/api/categories", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !Array.isArray(data?.categories)) return;
+        const dbNames = (data.categories as { name: string }[]).map((c) => c.name);
+        setTopicOptions((prev) => Array.from(new Set([...dbNames, ...prev])));
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!sanphamParam) {
+      setSelectedProduct(null);
+      return;
+    }
+    let active = true;
+    fetch(`/api/products/${encodeURIComponent(sanphamParam)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.product) return;
+        const p = data.product as PrefilledProduct;
+        setSelectedProduct(p);
+        const channelLabel =
+          kenhParam.toLowerCase() === "zalo"
+            ? "Zalo Bot Hương Ly"
+            : kenhParam
+              ? kenhParam
+              : "Website";
+        const quickTopic = `Đặt nhanh: ${p.name}`;
+        setTopicOptions((prev) => Array.from(new Set([quickTopic, p.categoryName, ...prev])));
+        setTopic(quickTopic);
+        setMsg((prev) =>
+          prev.trim()
+            ? prev
+            : `Mình muốn đặt mẫu: ${p.name} (${formatVnd(p.price)}) [Kênh: ${channelLabel}].\nĐịa chỉ nhận hoa: \nKhung giờ giao & lời chúc thiệp: `,
+        );
+        setCBudget(String(p.price));
+        if (p.species?.length) setCFlowers(p.species.join(", "));
+        setCDesc((prev) =>
+          prev.trim()
+            ? prev
+            : `Thiết kế theo cảm hứng mẫu ${p.name} (${formatVnd(p.price)}) từ ${channelLabel}.`,
+        );
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [sanphamParam, kenhParam]);
+
   const submitContact = async (e: FormEvent) => {
     e.preventDefault();
     if (sendingContact) return;
     setSendingContact(true);
     try {
+      const effectiveTopic = selectedProduct
+        ? `${topic} · ${formatVnd(selectedProduct.price)}${kenhParam ? ` · Kênh ${kenhParam}` : ""}`
+        : topic;
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, phone, topic, message: msg }),
+        body: JSON.stringify({ name, phone, topic: effectiveTopic, message: msg }),
       });
       const data = await res.json();
       if (!res.ok) {
         toast.error(data.message || "Chưa gửi được lời nhắn.");
         return;
       }
-      toast.success("Đã gửi lời nhắn!", {
-        description: "Thợ hoa Hương Ly sẽ liên hệ lại qua SĐT 0964 851 720 trong giờ mở cửa.",
+      toast.success("Đã gửi yêu cầu đặt & lời nhắn!", {
+        description:
+          "Đơn tư vấn đã lưu hệ thống & báo nhóm vận hành. Thợ hoa Hương Ly sẽ gọi xác nhận ngay.",
       });
       setName("");
       setPhone("");
       setMsg("");
-      setTopic(categories[0]!);
+      setTopic(topicOptions[0] || "Hoa bó");
     } catch {
       toast.error("Kết nối tạm gián đoạn, vui lòng gọi 0964 851 720.");
     } finally {
@@ -172,6 +252,47 @@ export default function LienHePage() {
           </div>
 
           <div className="rounded-none border border-border bg-card p-6 sm:p-8">
+            {/* Compact Selected Product Card when navigated from Zalo/Web quick link (?sanpham=<slug>) */}
+            {selectedProduct && (
+              <div className="mb-6 flex items-center gap-4 border border-[#a9873f] bg-[#e3d8c1]/80 p-3.5 text-[#24402f] rounded-none">
+                <img
+                  src={selectedProduct.image}
+                  alt={selectedProduct.name}
+                  className="h-16 w-16 shrink-0 border border-[#a9873f]/50 bg-[#ede4d0] object-contain p-1 rounded-none"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#a9873f]">
+                    Mẫu hoa đã chọn {kenhParam ? `· Từ ${kenhParam.toUpperCase()}` : ""}
+                  </p>
+                  <Link
+                    href={`/sanpham/${selectedProduct.slug}`}
+                    className="block truncate font-display text-xl font-medium hover:underline"
+                  >
+                    {selectedProduct.name}
+                  </Link>
+                  <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
+                    <span className="text-sm font-semibold tabular-nums">
+                      {formatVnd(selectedProduct.price)}
+                    </span>
+                    {selectedProduct.originalPrice &&
+                      selectedProduct.originalPrice > selectedProduct.price && (
+                        <span className="text-xs text-[#24402f]/55 line-through tabular-nums">
+                          {formatVnd(selectedProduct.originalPrice)}
+                        </span>
+                      )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedProduct(null)}
+                  aria-label="Bỏ chọn mẫu hoa"
+                  className="border border-[#24402f]/25 p-1.5 text-[#24402f]/70 hover:bg-[#24402f] hover:text-[#ede4d0] rounded-none"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
+
             {/* Switch between General Contact and Custom Bespoke Design */}
             <div className="mb-6 grid grid-cols-2 border border-border rounded-none">
               <button
@@ -183,7 +304,7 @@ export default function LienHePage() {
                     : "text-muted-foreground hover:bg-muted/30"
                 }`}
               >
-                Gửi lời nhắn tư vấn
+                {selectedProduct ? "Chốt đặt nhanh mẫu này" : "Gửi lời nhắn tư vấn"}
               </button>
               <button
                 type="button"
@@ -200,7 +321,9 @@ export default function LienHePage() {
 
             {formTab === "contact" ? (
               <form onSubmit={submitContact}>
-                <h2 className="font-display text-3xl sm:text-4xl">Gửi lời nhắn cho tiệm</h2>
+                <h2 className="font-display text-3xl sm:text-4xl">
+                  {selectedProduct ? "Xác nhận đặt mẫu hoa" : "Gửi lời nhắn cho tiệm"}
+                </h2>
                 <p className="mt-2 text-sm text-muted-foreground">
                   Điền vài dòng — thợ hoa Hương Ly sẽ gọi lại để chốt hoa và giờ giao.
                 </p>
@@ -250,7 +373,7 @@ export default function LienHePage() {
                       onChange={(e) => setTopic(e.target.value)}
                       className="mt-1 h-11 w-full rounded-none border border-input bg-card px-3"
                     >
-                      {categories.map((c) => (
+                      {topicOptions.map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>
@@ -263,7 +386,7 @@ export default function LienHePage() {
                       htmlFor="lh-loi-nhan"
                       className="text-xs uppercase tracking-[0.2em] text-muted-foreground"
                     >
-                      Lời nhắn
+                      Lời nhắn & địa chỉ giao
                     </label>
                     <textarea
                       id="lh-loi-nhan"
@@ -403,5 +526,13 @@ export default function LienHePage() {
 
       <SiteFooter />
     </>
+  );
+}
+
+export default function LienHePage() {
+  return (
+    <Suspense fallback={<div className="min-h-[60vh] bg-background" />}>
+      <LienHeContent />
+    </Suspense>
   );
 }

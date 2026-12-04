@@ -1,78 +1,20 @@
-"use client";
+import { listCategories, listProducts } from "@/db/store";
+import { toShopCategory, toShopProduct } from "@/lib/shop-catalog";
+import { ShopHubClient } from "@/components/shop/ShopHubClient";
 
-import Link from "next/link";
-import { Suspense } from "react";
-import { useSearchParams } from "next/navigation";
-import { ShopRail } from "@/components/shop/ShopRail";
-import { ShopProductCard } from "@/components/shop/ShopProductCard";
-import { SiteFooter } from "@/components/shop/SiteFooter";
-import { Button } from "@/components/ui/button";
-import { SHOP_CATEGORIES, shopProducts } from "@/lib/shop-catalog";
-import { matchesScent } from "@/lib/home-themes";
-import { useCart } from "@/lib/cart";
+export const dynamic = "force-dynamic";
 
-function ShopHubContent() {
-  const searchParams = useSearchParams();
-  const loai = searchParams.get("loai") ?? undefined;
-  const huong = searchParams.get("huong") ?? undefined;
-  const { add } = useCart();
+export default async function ShopHubPage() {
+  const [liveCategories, liveProducts] = await Promise.all([
+    listCategories(false),
+    listProducts({ includeHidden: false }),
+  ]);
 
-  const filtered = Boolean(loai || huong);
-  const list = shopProducts.filter(
-    (p) => (!loai || p.species.some((s) => s === loai)) && matchesScent(p, huong),
-  );
+  const visibleSlugSet = new Set(liveCategories.map((c) => c.slug));
+  const categories = liveCategories.map(toShopCategory);
+  const products = liveProducts
+    .filter((p) => visibleSlugSet.has(p.categorySlug))
+    .map(toShopProduct);
 
-  return (
-    <>
-      <main className="shop-surface">
-        <div className="shop-inner">
-          <header className="shop-hub-intro">
-            <p className="shop-eyebrow">Hương Ly · Hoa & quà từ phố nhỏ</p>
-            <h1>Cửa hàng</h1>
-            <p>Một cành hoa ghé nhà, một bó thương gửi phố.</p>
-            <nav className="shop-category-links" aria-label="Danh mục cửa hàng">
-              {SHOP_CATEGORIES.map((c) => (
-                <Link key={c.slug} href={`/cuahang/${c.slug}`}>
-                  {c.name}
-                </Link>
-              ))}
-            </nav>
-          </header>
-          {filtered ? (
-            <section className="shop-category-row">
-              <div className="shop-row-heading">
-                <h2>{loai ?? "Hoa theo hương"}</h2>
-                <Button variant="link" asChild>
-                  <Link href="/cuahang">Xem mọi nhóm hoa</Link>
-                </Button>
-              </div>
-              <p className="shop-result-count">{list.length} sản phẩm</p>
-              {list.length ? (
-                <div className="shop-grid">
-                  {list.map((p) => (
-                    <ShopProductCard key={p.id} product={p} onAdd={() => add(p)} />
-                  ))}
-                </div>
-              ) : (
-                <p className="shop-empty">
-                  Chưa có hoa phù hợp; <Link href="/lienhe">nhắn tiệm đặt trước</Link>.
-                </p>
-              )}
-            </section>
-          ) : (
-            SHOP_CATEGORIES.map((c) => <ShopRail key={c.slug} category={c} />)
-          )}
-        </div>
-      </main>
-      <SiteFooter />
-    </>
-  );
-}
-
-export default function ShopHubPage() {
-  return (
-    <Suspense fallback={<div className="shop-surface min-h-[60vh]" />}>
-      <ShopHubContent />
-    </Suspense>
-  );
+  return <ShopHubClient categories={categories} products={products} />;
 }

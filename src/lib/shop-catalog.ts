@@ -87,11 +87,25 @@ export const SHOP_CATEGORIES = [
   },
 ] as const;
 export type ShopSlug = (typeof SHOP_CATEGORIES)[number]["slug"];
+export type ShopCategoryItem = {
+  slug: string;
+  name: string;
+  label: string;
+  intro: string;
+  popout: boolean;
+  isVisible?: boolean;
+  metaTitle?: string | null;
+  metaDescription?: string | null;
+};
 export type ShopProduct = Product & {
-  shop: ShopSlug;
+  slug?: string;
+  shop: string;
   attrs: Record<string, string[]>;
   proposed?: boolean;
   primaryFlower?: Species | null;
+  originalPrice?: number | null;
+  stock?: number;
+  categoryName?: string;
 };
 export type PriceTier = { label: string; min?: number; max?: number };
 export type FilterGroup = { key: string; title: string };
@@ -742,13 +756,129 @@ export function relatedFlowerProducts(species: Species | null) {
 export function flowerFilterLabel(value: string) {
   return value === "Hoa lay ơn" ? "Hoa Dơn (Lay Ơn)" : value;
 }
-export function shopFilterOptions(items: ShopProduct[], key: string, slug: ShopSlug) {
+
+export function getCategoryFilterConfig(slug: string): {
+  groups: FilterGroup[];
+  prices: PriceTier[];
+} {
+  if (Object.prototype.hasOwnProperty.call(SHOP_FILTERS, slug)) {
+    return SHOP_FILTERS[slug as ShopSlug];
+  }
+  return {
+    groups: [
+      { key: "flower", title: "Loài hoa chủ đạo" },
+      { key: "color", title: "Tông màu sắc" },
+    ],
+    prices: FRESH_PRICES,
+  };
+}
+
+export function toShopCategory(c: {
+  slug: string;
+  name: string;
+  label: string;
+  intro: string;
+  popout: boolean;
+  isVisible?: boolean;
+  metaTitle?: string | null;
+  metaDescription?: string | null;
+}): ShopCategoryItem {
+  return {
+    slug: c.slug,
+    name: c.name,
+    label: c.label || c.name,
+    intro: c.intro || "Tuyển chọn hoa tươi cắt sáng sớm tại Hương Ly.",
+    popout: Boolean(c.popout),
+    ...(c.isVisible !== undefined ? { isVisible: c.isVisible } : {}),
+    ...(c.metaTitle !== undefined ? { metaTitle: c.metaTitle } : {}),
+    ...(c.metaDescription !== undefined ? { metaDescription: c.metaDescription } : {}),
+  };
+}
+
+export function toShopProduct(p: {
+  id: string;
+  slug?: string;
+  categorySlug: string;
+  categoryName: string;
+  name: string;
+  price: number;
+  originalPrice?: number | null;
+  stock?: number;
+  species: string[];
+  colors: string[];
+  attrs: Record<string, string[]>;
+  scentProfile?: string;
+  image: string;
+  thumb?: string | null;
+  gallery?: string[];
+  tag?: string | null;
+  desc: string;
+  variants?: { id: string; label: string; surcharge: number }[];
+}): ShopProduct {
+  const mergedAttrs: Record<string, string[]> = { ...(p.attrs ?? {}) };
+  if (p.species.length > 0) {
+    mergedAttrs["flower"] = Array.from(new Set([...(mergedAttrs["flower"] ?? []), ...p.species]));
+    if (p.categorySlug === "hoa-kho-hoai-niem") {
+      mergedAttrs["dried"] = Array.from(new Set([...(mergedAttrs["dried"] ?? []), ...p.species]));
+    }
+  }
+  if (p.colors.length > 0) {
+    mergedAttrs["color"] = Array.from(new Set([...(mergedAttrs["color"] ?? []), ...p.colors]));
+  }
+  if (
+    p.categorySlug === "nen-sap-thom-phu-kien" &&
+    p.scentProfile?.trim() &&
+    !mergedAttrs["scent"]?.length
+  ) {
+    mergedAttrs["scent"] = [p.scentProfile.trim()];
+  }
+
+  return {
+    id: p.id,
+    slug: p.slug || p.id,
+    name: p.name,
+    price: p.price,
+    originalPrice: p.originalPrice ?? null,
+    ...(p.stock !== undefined ? { stock: p.stock } : {}),
+    category: p.categoryName as Product["category"],
+    categoryName: p.categoryName,
+    species: p.species as Species[],
+    image: p.image,
+    ...(p.thumb ? { thumb: p.thumb } : {}),
+    ...(p.gallery ? { gallery: p.gallery } : {}),
+    ...(p.tag ? { tag: p.tag } : {}),
+    desc: p.desc,
+    ...(p.variants?.length
+      ? {
+          variants: p.variants.map((v) => ({
+            id: v.id,
+            label: v.label,
+            surcharge: v.surcharge,
+          })),
+        }
+      : {}),
+    shop: p.categorySlug,
+    attrs: mergedAttrs,
+  };
+}
+
+export function matchesProductAttr(p: ShopProduct, key: string, value: string): boolean {
+  if (p.attrs[key]?.includes(value)) return true;
+  if (key === "flower" && p.species.includes(value as Species)) return true;
+  return false;
+}
+
+export function shopFilterOptions(items: ShopProduct[], key: string, slug: string) {
   const extra =
     key === "flower" && ["hoa-canh-le", "hoa-bo-nghe-thuat"].includes(slug)
       ? ["Hoa lay ơn", "Hoa loa kèn", "Hoa sen"]
       : [];
-  return Array.from(new Set([...items.flatMap((p) => p.attrs[key] ?? []), ...extra]));
+  const collected = items.flatMap((p) =>
+    key === "flower" ? [...(p.attrs[key] ?? []), ...p.species] : (p.attrs[key] ?? []),
+  );
+  return Array.from(new Set([...collected.filter(Boolean), ...extra]));
 }
+
 export function filterShopProducts(
   items: ShopProduct[],
   selected: Record<string, string[]>,
@@ -758,14 +888,15 @@ export function filterShopProducts(
     (p) =>
       inPriceTier(p.price, price) &&
       Object.entries(selected).every(
-        ([key, values]) => !values.length || values.some((value) => p.attrs[key]?.includes(value)),
+        ([key, values]) =>
+          !values.length || values.some((value) => matchesProductAttr(p, key, value)),
       ),
   );
 }
-export function categoryHead(slug: ShopSlug) {
+export function categoryHead(slug: string) {
   const category = SHOP_CATEGORIES.find((c) => c.slug === slug);
-  const title = `${category?.name} — Hương Ly, Hà Nội`;
-  const description = `${category?.intro} Chọn hoa và quà tại tiệm Hương Ly, Hà Nội.`;
+  const title = `${category?.name ?? "Cửa hàng"} — Hương Ly, Hà Nội`;
+  const description = `${category?.intro ?? "Tuyển chọn hoa tươi cắt mỗi sáng."} Chọn hoa và quà tại tiệm Hương Ly, Hà Nội.`;
   return {
     meta: [
       { title },

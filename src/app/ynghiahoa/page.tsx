@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { SiteFooter } from "@/components/shop/SiteFooter";
 import { FlowerFrame } from "@/components/shop/FlowerFrame";
@@ -9,18 +9,48 @@ import { ShopProductCard } from "@/components/shop/ShopProductCard";
 import { Button } from "@/components/ui/button";
 import { flowerGuide, speciesForGuide } from "@/lib/data";
 import { flowerColorNotes } from "@/lib/flower-notes";
-import { relatedFlowerProducts } from "@/lib/shop-catalog";
+import {
+  primaryFlower,
+  relatedFlowerProducts,
+  toShopProduct,
+  type ShopProduct,
+} from "@/lib/shop-catalog";
+import type { ProductRecord } from "@/db/store";
 import { useCart } from "@/lib/cart";
 
 export default function YNghiaHoaPage() {
   const [sel, setSel] = useState(0);
   const [color, setColor] = useState(0);
+  const [liveProducts, setLiveProducts] = useState<ShopProduct[] | null>(null);
   const detailRef = useRef<HTMLElement>(null);
   const { add } = useCart();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/products", { cache: "no-store", signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { products?: ProductRecord[] } | null) => {
+        if (data && Array.isArray(data.products)) {
+          setLiveProducts(data.products.map(toShopProduct));
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
   const f = flowerGuide[sel] ?? flowerGuide[0];
+  const species = f ? speciesForGuide(f.name) : null;
+  const related = useMemo(() => {
+    if (!species) return [];
+    if (!liveProducts) return relatedFlowerProducts(species);
+    return liveProducts.filter(
+      (p) =>
+        ["hoa-canh-le", "hoa-bo-nghe-thuat", "lang-hoa-ke-chuc-mung"].includes(p.shop) &&
+        primaryFlower(p) === species,
+    );
+  }, [liveProducts, species]);
+
   if (!f) return null;
-  const species = speciesForGuide(f.name);
-  const related = relatedFlowerProducts(species);
   const notes = species ? (flowerColorNotes[species] ?? []) : [];
   const note = notes[color] ?? notes[0];
   const flowerName = f.name.toLowerCase().replace(/^hoa\s+/, "");

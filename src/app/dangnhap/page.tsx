@@ -298,6 +298,13 @@ function LoginFormContent() {
         return;
       }
 
+      if (otpChannel === "sms" && data.mode === "live" && !useFirebaseSms) {
+        toast.error(
+          "Trình duyệt chưa nhận được cấu hình Firebase Client (NEXT_PUBLIC_FIREBASE_*). Vui lòng redeploy hoặc dùng OTP qua Email / Mật khẩu.",
+        );
+        return;
+      }
+
       setOtpSent(true);
       setSandboxHint(data.sandboxCodeHint || data.sandboxCode || null);
       toast.success(data.message);
