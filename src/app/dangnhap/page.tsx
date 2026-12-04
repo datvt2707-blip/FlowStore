@@ -512,319 +512,506 @@ function LoginFormContent() {
       (otpChannel === "email" && emailRemaining <= 0));
 
   return (
-    <div className="grid min-h-[calc(100vh-88px)] overflow-x-hidden bg-[#182c20] lg:grid-cols-2 rounded-none">
-      {/* Invisible reCAPTCHA mount node for Firebase Phone Auth */}
+    <>
+      {/* Invisible reCAPTCHA mount node for Firebase Phone Auth (must stay outside CSS grid) */}
       <div id="recaptcha-container" />
+      <div className="grid min-h-[calc(100vh-88px)] overflow-x-hidden bg-[#182c20] lg:grid-cols-2 rounded-none">
+        {/* LEFT COLUMN (50%): Sunlit Old Quarter Hanoi Flower Shop */}
+        <div className="relative flex min-h-[240px] flex-col justify-between overflow-hidden border-b border-[#a9873f]/40 bg-[#232018] p-5 text-[#fdf8ee] sm:min-h-[340px] sm:p-8 lg:min-h-full lg:border-b-0 lg:border-r lg:p-12 rounded-none">
+          <img
+            src={streets[0]!.src}
+            alt="Góc tiệm hoa cửa chớp Phố Cổ Hà Nội dưới nắng mai"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-100 brightness-[1.04] contrast-[1.06] saturate-[1.08]"
+          />
 
-      {/* LEFT COLUMN (50%): Sunlit Old Quarter Hanoi Flower Shop */}
-      <div className="relative flex min-h-[240px] flex-col justify-between overflow-hidden border-b border-[#a9873f]/40 bg-[#232018] p-5 text-[#fdf8ee] sm:min-h-[340px] sm:p-8 lg:min-h-full lg:border-b-0 lg:border-r lg:p-12 rounded-none">
-        <img
-          src={streets[0]!.src}
-          alt="Góc tiệm hoa cửa chớp Phố Cổ Hà Nội dưới nắng mai"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-100 brightness-[1.04] contrast-[1.06] saturate-[1.08]"
-        />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_24%_22%,rgba(22,30,22,0.72)_0%,rgba(24,33,24,0.34)_48%,rgba(22,26,18,0.16)_100%)]"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#161c15]/80 via-transparent to-[#161c15]/45"
+          />
 
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_24%_22%,rgba(22,30,22,0.72)_0%,rgba(24,33,24,0.34)_48%,rgba(22,26,18,0.16)_100%)]"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#161c15]/80 via-transparent to-[#161c15]/45"
-        />
+          <motion.div
+            aria-hidden="true"
+            animate={
+              prefersReducedMotion
+                ? { opacity: 0.42 }
+                : { opacity: [0.34, 0.56, 0.34], scale: [1, 1.05, 1] }
+            }
+            transition={{ duration: 8.5, repeat: Infinity, ease: "easeInOut" }}
+            className="pointer-events-none absolute inset-0 mix-blend-screen bg-[radial-gradient(circle_at_30%_16%,rgba(255,223,158,0.42)_0%,rgba(246,211,139,0.22)_34%,transparent_68%)]"
+          />
 
-        <motion.div
-          aria-hidden="true"
-          animate={
-            prefersReducedMotion
-              ? { opacity: 0.42 }
-              : { opacity: [0.34, 0.56, 0.34], scale: [1, 1.05, 1] }
-          }
-          transition={{ duration: 8.5, repeat: Infinity, ease: "easeInOut" }}
-          className="pointer-events-none absolute inset-0 mix-blend-screen bg-[radial-gradient(circle_at_30%_16%,rgba(255,223,158,0.42)_0%,rgba(246,211,139,0.22)_34%,transparent_68%)]"
-        />
+          <motion.div
+            aria-hidden="true"
+            animate={
+              prefersReducedMotion
+                ? { opacity: 0.38 }
+                : { x: [-16, 16, -16], opacity: [0.34, 0.52, 0.34] }
+            }
+            transition={{ duration: 12, repeat: Infinity, ease: "easeInOut" }}
+            className="pointer-events-none absolute -inset-24 origin-top-left -rotate-12 mix-blend-screen"
+            style={{
+              backgroundImage:
+                "repeating-linear-gradient(96deg, transparent 0px, transparent 36px, rgba(255, 223, 158, 0.28) 36px, rgba(246, 211, 139, 0.16) 64px, transparent 64px, transparent 118px)",
+              filter: "blur(2.5px)",
+            }}
+          />
 
-        <motion.div
-          aria-hidden="true"
-          animate={
-            prefersReducedMotion
-              ? { opacity: 0.38 }
-              : { x: [-16, 16, -16], opacity: [0.34, 0.52, 0.34] }
-          }
-          transition={{ duration: 12, repeat: Infinity, ease: "easeInOut" }}
-          className="pointer-events-none absolute -inset-24 origin-top-left -rotate-12 mix-blend-screen"
-          style={{
-            backgroundImage:
-              "repeating-linear-gradient(96deg, transparent 0px, transparent 36px, rgba(255, 223, 158, 0.28) 36px, rgba(246, 211, 139, 0.16) 64px, transparent 64px, transparent 118px)",
-            filter: "blur(2.5px)",
-          }}
-        />
+          {!prefersReducedMotion && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 overflow-hidden"
+            >
+              {GOLDEN_MOTES.map((m) => (
+                <motion.span
+                  key={m.id}
+                  style={{
+                    left: m.left,
+                    top: m.top,
+                    width: `${m.size}px`,
+                    height: `${m.size}px`,
+                    backgroundColor: "#ffdf9e",
+                    boxShadow: "0 0 10px 3px rgba(246, 211, 139, 0.72)",
+                  }}
+                  animate={{
+                    x: [0, m.dx, 0],
+                    y: [0, m.dy, 0],
+                    opacity: [0.22, 0.92, 0.22],
+                    scale: [0.85, 1.25, 0.85],
+                  }}
+                  transition={{
+                    duration: m.dur,
+                    delay: m.delay,
+                    repeat: Infinity,
+                    ease: "easeInOut",
+                  }}
+                  className="absolute rounded-full"
+                />
+              ))}
+            </div>
+          )}
 
-        {!prefersReducedMotion && (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-            {GOLDEN_MOTES.map((m) => (
-              <motion.span
-                key={m.id}
-                style={{
-                  left: m.left,
-                  top: m.top,
-                  width: `${m.size}px`,
-                  height: `${m.size}px`,
-                  backgroundColor: "#ffdf9e",
-                  boxShadow: "0 0 10px 3px rgba(246, 211, 139, 0.72)",
-                }}
-                animate={{
-                  x: [0, m.dx, 0],
-                  y: [0, m.dy, 0],
-                  opacity: [0.22, 0.92, 0.22],
-                  scale: [0.85, 1.25, 0.85],
-                }}
-                transition={{
-                  duration: m.dur,
-                  delay: m.delay,
-                  repeat: Infinity,
-                  ease: "easeInOut",
-                }}
-                className="absolute rounded-full"
-              />
-            ))}
-          </div>
-        )}
-
-        <div className="relative z-10 max-w-xl">
-          <BrandLockup tone="dark" />
-          <p className="mt-4 text-[10px] font-medium uppercase tracking-[0.22em] text-[#ffdf9e] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)] sm:mt-8 sm:tracking-[0.26em]">
-            Nắng Sớm Phố Cổ · 17 Phố Ngũ Nhạc · Từ 2003
-          </p>
-          <h1 className="mt-2 font-display text-2xl font-medium leading-[1.15] text-[#fdf8ee] drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)] sm:mt-3 sm:text-4xl lg:text-5xl">
-            Ánh nắng qua khung cửa chớp, lưu giữ từng hẹn ước hoa
-          </h1>
-          <p className="mt-3 hidden max-w-md text-xs leading-relaxed text-[#fdf8ee]/95 drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)] sm:mt-4 sm:block">
-            Đăng nhập nhanh chỉ bằng Số điện thoại hoặc Email (OTP tự động điền trên điện thoại —
-            không cần nhớ mật khẩu), thuận tiện cho cả cô bác lớn tuổi và khách quen lâu năm.
-          </p>
-        </div>
-
-        <div className="relative z-10 mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[#f6d38b]/40 pt-3 text-[10px] text-[#fdf8ee]/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)] sm:mt-10 sm:pt-4 sm:text-[11px]">
-          <span className="uppercase tracking-[0.16em] text-[#ffdf9e]">
-            Góc Hoa Phố Cổ · Nắng Mai 07:30
-          </span>
-          <span>17 Phố Ngũ Nhạc · Hotline 0964 851 720</span>
-        </div>
-      </div>
-
-      {/* RIGHT COLUMN (50%): Minimalist Aged Parchment Login Panel */}
-      <div className="flex flex-col justify-center bg-[#ede4d0] px-4 py-8 text-[#24402f] sm:px-12 lg:px-16 rounded-none">
-        <div className="mx-auto w-full max-w-md">
-          <p className="text-[10px] uppercase tracking-[0.24em] text-[#a9873f]">
-            Sổ Khách Quen &amp; Điều Hành
-          </p>
-          <h2 className="mt-1 font-display text-3xl text-[#24402f]">Mở Sổ Hương Ly</h2>
-
-          {/* Mode Selector Tabs (Strict rounded-none) */}
-          <div className="mt-5 grid grid-cols-3 border border-[#24402f]/30 bg-[#e3d8c1] rounded-none">
-            {[
-              { key: "otp", label: "OTP Nhanh" },
-              { key: "credentials", label: "Mật khẩu" },
-              { key: "register", label: "Đăng ký" },
-            ].map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => {
-                  setTab(t.key as "otp" | "credentials" | "register");
-                  setOauthNotice(null);
-                  setPolicyAlert(null);
-                  if (t.key !== "credentials") setAdmin2fa(null);
-                }}
-                className={`py-3 text-[11px] font-medium uppercase tracking-wider transition rounded-none ${
-                  tab === t.key
-                    ? "bg-[#24402f] text-[#ede4d0]"
-                    : "text-[#24402f]/75 hover:bg-[#24402f]/5"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
+          <div className="relative z-10 max-w-xl">
+            <BrandLockup tone="dark" />
+            <p className="mt-4 text-[10px] font-medium uppercase tracking-[0.22em] text-[#ffdf9e] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)] sm:mt-8 sm:tracking-[0.26em]">
+              Nắng Sớm Phố Cổ · 17 Phố Ngũ Nhạc · Từ 2003
+            </p>
+            <h1 className="mt-2 font-display text-2xl font-medium leading-[1.15] text-[#fdf8ee] drop-shadow-[0_2px_12px_rgba(0,0,0,0.55)] sm:mt-3 sm:text-4xl lg:text-5xl">
+              Ánh nắng qua khung cửa chớp, lưu giữ từng hẹn ước hoa
+            </h1>
+            <p className="mt-3 hidden max-w-md text-xs leading-relaxed text-[#fdf8ee]/95 drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)] sm:mt-4 sm:block">
+              Đăng nhập nhanh chỉ bằng Số điện thoại hoặc Email (OTP tự động điền trên điện thoại —
+              không cần nhớ mật khẩu), thuận tiện cho cả cô bác lớn tuổi và khách quen lâu năm.
+            </p>
           </div>
 
-          {tab === "otp" ? (
-            <div className="mt-6 space-y-4">
-              {/* Dual OTP Channel Toggle */}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOtpChannel("sms");
-                    setOtpTarget("");
-                    setOtpSent(false);
-                    setOtpCode("");
-                    setPolicyAlert(null);
-                    firebaseConfirmRef.current = null;
-                  }}
-                  className={`flex items-center justify-center gap-1.5 border px-2 py-2.5 text-[11px] sm:text-xs transition rounded-none ${
-                    otpChannel === "sms"
-                      ? "border-[#24402f] bg-[#24402f] text-[#ede4d0]"
-                      : "border-[#a9873f]/50 bg-[#e3d8c1]/60 text-[#24402f]"
-                  }`}
-                >
-                  <Smartphone size={14} className="shrink-0" />
-                  <span className="truncate">OTP Điện thoại</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOtpChannel("email");
-                    setOtpTarget("");
-                    setOtpSent(false);
-                    setOtpCode("");
-                    setPolicyAlert(null);
-                    firebaseConfirmRef.current = null;
-                  }}
-                  className={`flex items-center justify-center gap-1.5 border px-2 py-2.5 text-[11px] sm:text-xs transition rounded-none ${
-                    otpChannel === "email"
-                      ? "border-[#24402f] bg-[#24402f] text-[#ede4d0]"
-                      : "border-[#a9873f]/50 bg-[#e3d8c1]/60 text-[#24402f]"
-                  }`}
-                >
-                  <Mail size={14} className="shrink-0" />
-                  <span className="truncate">OTP qua Email</span>
-                </button>
-              </div>
+          <div className="relative z-10 mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[#f6d38b]/40 pt-3 text-[10px] text-[#fdf8ee]/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)] sm:mt-10 sm:pt-4 sm:text-[11px]">
+            <span className="uppercase tracking-[0.16em] text-[#ffdf9e]">
+              Góc Hoa Phố Cổ · Nắng Mai 07:30
+            </span>
+            <span>17 Phố Ngũ Nhạc · Hotline 0964 851 720</span>
+          </div>
+        </div>
 
-              {/* Staff / Executive Policy Alert */}
-              {policyAlert && (
-                <div
-                  role="alert"
-                  className="border border-[#8f2f29]/60 bg-[#f6e8e4] p-3.5 text-xs text-[#24402f] rounded-none"
+        {/* RIGHT COLUMN (50%): Minimalist Aged Parchment Login Panel */}
+        <div className="flex flex-col justify-center bg-[#ede4d0] px-4 py-8 text-[#24402f] sm:px-12 lg:px-16 rounded-none">
+          <div className="mx-auto w-full max-w-md">
+            <p className="text-[10px] uppercase tracking-[0.24em] text-[#a9873f]">
+              Sổ Khách Quen &amp; Điều Hành
+            </p>
+            <h2 className="mt-1 font-display text-3xl text-[#24402f]">Mở Sổ Hương Ly</h2>
+
+            {/* Mode Selector Tabs (Strict rounded-none) */}
+            <div className="mt-5 grid grid-cols-3 border border-[#24402f]/30 bg-[#e3d8c1] rounded-none">
+              {[
+                { key: "otp", label: "OTP Nhanh" },
+                { key: "credentials", label: "Mật khẩu" },
+                { key: "register", label: "Đăng ký" },
+              ].map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => {
+                    setTab(t.key as "otp" | "credentials" | "register");
+                    setOauthNotice(null);
+                    setPolicyAlert(null);
+                    if (t.key !== "credentials") setAdmin2fa(null);
+                  }}
+                  className={`py-3 text-[11px] font-medium uppercase tracking-wider transition rounded-none ${
+                    tab === t.key
+                      ? "bg-[#24402f] text-[#ede4d0]"
+                      : "text-[#24402f]/75 hover:bg-[#24402f]/5"
+                  }`}
                 >
-                  <div className="flex items-start gap-2">
-                    <AlertTriangle size={16} className="mt-0.5 shrink-0 text-[#8f2f29]" />
-                    <div className="space-y-2">
-                      <p className="font-semibold uppercase tracking-wider text-[10px] text-[#8f2f29]">
-                        Cảnh báo chính sách bảo mật
-                      </p>
-                      <p className="leading-relaxed text-[#24402f]">{policyAlert.message}</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIdentifier(policyAlert.typedValue);
-                          setPolicyAlert(null);
-                          setTab("credentials");
-                        }}
-                        className="inline-flex items-center gap-1 border border-[#24402f] bg-[#24402f] px-3 py-1.5 text-[11px] font-medium text-[#ede4d0] transition hover:bg-[#1a3023] rounded-none"
-                      >
-                        Chuyển sang tab MẬT KHẨU <ArrowRight size={12} />
-                      </button>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {tab === "otp" ? (
+              <div className="mt-6 space-y-4">
+                {/* Dual OTP Channel Toggle */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtpChannel("sms");
+                      setOtpTarget("");
+                      setOtpSent(false);
+                      setOtpCode("");
+                      setPolicyAlert(null);
+                      firebaseConfirmRef.current = null;
+                    }}
+                    className={`flex items-center justify-center gap-1.5 border px-2 py-2.5 text-[11px] sm:text-xs transition rounded-none ${
+                      otpChannel === "sms"
+                        ? "border-[#24402f] bg-[#24402f] text-[#ede4d0]"
+                        : "border-[#a9873f]/50 bg-[#e3d8c1]/60 text-[#24402f]"
+                    }`}
+                  >
+                    <Smartphone size={14} className="shrink-0" />
+                    <span className="truncate">OTP Điện thoại</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtpChannel("email");
+                      setOtpTarget("");
+                      setOtpSent(false);
+                      setOtpCode("");
+                      setPolicyAlert(null);
+                      firebaseConfirmRef.current = null;
+                    }}
+                    className={`flex items-center justify-center gap-1.5 border px-2 py-2.5 text-[11px] sm:text-xs transition rounded-none ${
+                      otpChannel === "email"
+                        ? "border-[#24402f] bg-[#24402f] text-[#ede4d0]"
+                        : "border-[#a9873f]/50 bg-[#e3d8c1]/60 text-[#24402f]"
+                    }`}
+                  >
+                    <Mail size={14} className="shrink-0" />
+                    <span className="truncate">OTP qua Email</span>
+                  </button>
+                </div>
+
+                {/* Staff / Executive Policy Alert */}
+                {policyAlert && (
+                  <div
+                    role="alert"
+                    className="border border-[#8f2f29]/60 bg-[#f6e8e4] p-3.5 text-xs text-[#24402f] rounded-none"
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-[#8f2f29]" />
+                      <div className="space-y-2">
+                        <p className="font-semibold uppercase tracking-wider text-[10px] text-[#8f2f29]">
+                          Cảnh báo chính sách bảo mật
+                        </p>
+                        <p className="leading-relaxed text-[#24402f]">{policyAlert.message}</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIdentifier(policyAlert.typedValue);
+                            setPolicyAlert(null);
+                            setTab("credentials");
+                          }}
+                          className="inline-flex items-center gap-1 border border-[#24402f] bg-[#24402f] px-3 py-1.5 text-[11px] font-medium text-[#ede4d0] transition hover:bg-[#1a3023] rounded-none"
+                        >
+                          Chuyển sang tab MẬT KHẨU <ArrowRight size={12} />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              )}
-
-              <form onSubmit={otpSent ? handleVerifyOtp : handleSendOtp} className="space-y-4">
-                <div>
-                  <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
-                    {otpChannel === "sms" ? "Số điện thoại của bạn" : "Địa chỉ Email của bạn"}
-                  </label>
-                  <div className="relative">
-                    {otpChannel === "sms" ? (
-                      <Phone size={15} className="absolute left-3 top-3.5 text-[#a9873f]" />
-                    ) : (
-                      <Mail size={15} className="absolute left-3 top-3.5 text-[#a9873f]" />
-                    )}
-                    <input
-                      required
-                      type={otpChannel === "sms" ? "tel" : "text"}
-                      inputMode={otpChannel === "sms" ? "tel" : "email"}
-                      value={otpTarget}
-                      onChange={(e) => {
-                        setOtpTarget(e.target.value);
-                        if (otpSent) setOtpSent(false);
-                        if (policyAlert) setPolicyAlert(null);
-                      }}
-                      placeholder={otpChannel === "sms" ? "0912345678" : "ten@example.vn"}
-                      className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] pl-10 pr-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
-                    />
-                  </div>
-                </div>
-
-                {/* Live Daily OTP Quota Notice */}
-                {otpChannel === "sms" ? (
-                  <div
-                    className={`border px-3 py-2.5 text-[11px] leading-relaxed rounded-none ${
-                      smsRemaining <= 0
-                        ? "border-[#8f2f29]/50 bg-[#f6e8e4] text-[#8f2f29]"
-                        : "border-[#a9873f]/45 bg-[#f6f1e4]/90 text-[#24402f]/85"
-                    }`}
-                  >
-                    Hiện tại phiên đăng nhập bằng mã OTP SMS của Shop Hương Ly chỉ còn có thể cấp
-                    cho{" "}
-                    <strong className="tabular-nums text-[#24402f]">
-                      {smsRemaining}/{smsLimit}
-                    </strong>{" "}
-                    số tài khoản trong ngày của Shop do số lượng có hạn. Quý khách vui lòng thông
-                    cảm đăng nhập bằng <strong>MẬT KHẨU</strong> hoặc <strong>OTP qua Email</strong>{" "}
-                    nếu đã hết lượt cấp trong ngày của Shop.
-                  </div>
-                ) : (
-                  <div
-                    className={`border px-3 py-2.5 text-[11px] leading-relaxed rounded-none ${
-                      emailRemaining <= 0
-                        ? "border-[#8f2f29]/50 bg-[#f6e8e4] text-[#8f2f29]"
-                        : "border-[#a9873f]/45 bg-[#f6f1e4]/90 text-[#24402f]/85"
-                    }`}
-                  >
-                    Cổng OTP qua Email (luồng bảo mật khách hàng) hôm nay còn{" "}
-                    <strong className="tabular-nums text-[#24402f]">
-                      {emailRemaining}/{emailLimit}
-                    </strong>{" "}
-                    lượt gửi miễn phí.
                   </div>
                 )}
 
-                {otpSent && (
+                <form onSubmit={otpSent ? handleVerifyOtp : handleSendOtp} className="space-y-4">
+                  <div>
+                    <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
+                      {otpChannel === "sms" ? "Số điện thoại của bạn" : "Địa chỉ Email của bạn"}
+                    </label>
+                    <div className="relative">
+                      {otpChannel === "sms" ? (
+                        <Phone size={15} className="absolute left-3 top-3.5 text-[#a9873f]" />
+                      ) : (
+                        <Mail size={15} className="absolute left-3 top-3.5 text-[#a9873f]" />
+                      )}
+                      <input
+                        required
+                        type={otpChannel === "sms" ? "tel" : "text"}
+                        inputMode={otpChannel === "sms" ? "tel" : "email"}
+                        value={otpTarget}
+                        onChange={(e) => {
+                          setOtpTarget(e.target.value);
+                          if (otpSent) setOtpSent(false);
+                          if (policyAlert) setPolicyAlert(null);
+                        }}
+                        placeholder={otpChannel === "sms" ? "0912345678" : "ten@example.vn"}
+                        className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] pl-10 pr-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Live Daily OTP Quota Notice */}
+                  {otpChannel === "sms" ? (
+                    <div
+                      className={`border px-3 py-2.5 text-[11px] leading-relaxed rounded-none ${
+                        smsRemaining <= 0
+                          ? "border-[#8f2f29]/50 bg-[#f6e8e4] text-[#8f2f29]"
+                          : "border-[#a9873f]/45 bg-[#f6f1e4]/90 text-[#24402f]/85"
+                      }`}
+                    >
+                      Hiện tại phiên đăng nhập bằng mã OTP SMS của Shop Hương Ly chỉ còn có thể cấp
+                      cho{" "}
+                      <strong className="tabular-nums text-[#24402f]">
+                        {smsRemaining}/{smsLimit}
+                      </strong>{" "}
+                      số tài khoản trong ngày của Shop do số lượng có hạn. Quý khách vui lòng thông
+                      cảm đăng nhập bằng <strong>MẬT KHẨU</strong> hoặc{" "}
+                      <strong>OTP qua Email</strong> nếu đã hết lượt cấp trong ngày của Shop.
+                    </div>
+                  ) : (
+                    <div
+                      className={`border px-3 py-2.5 text-[11px] leading-relaxed rounded-none ${
+                        emailRemaining <= 0
+                          ? "border-[#8f2f29]/50 bg-[#f6e8e4] text-[#8f2f29]"
+                          : "border-[#a9873f]/45 bg-[#f6f1e4]/90 text-[#24402f]/85"
+                      }`}
+                    >
+                      Cổng OTP qua Email (luồng bảo mật khách hàng) hôm nay còn{" "}
+                      <strong className="tabular-nums text-[#24402f]">
+                        {emailRemaining}/{emailLimit}
+                      </strong>{" "}
+                      lượt gửi miễn phí.
+                    </div>
+                  )}
+
+                  {otpSent && (
+                    <>
+                      <div>
+                        <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
+                          Mã OTP 6 chữ số (Tự động điền từ SMS nếu có)
+                        </label>
+                        <input
+                          required
+                          autoComplete="one-time-code"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={otpCode}
+                          onChange={(e) => setOtpCode(e.target.value)}
+                          placeholder={
+                            sandboxHint ? `Nhập 6 số (mẫu: ${sandboxHint})` : "Nhập 6 chữ số"
+                          }
+                          className="h-11 w-full border border-[#24402f] bg-[#f6f1e4] px-3 text-center text-base font-semibold tracking-[0.35em] text-[#24402f] focus:outline-none rounded-none tabular-nums"
+                        />
+                        <p className="mt-1.5 text-[11px] text-[#24402f]/75">
+                          {sandboxHint ? (
+                            <span>
+                              Chế độ thử nghiệm nội bộ — Mã Sandbox: <strong>{sandboxHint}</strong>
+                            </span>
+                          ) : (
+                            <span>
+                              Kiểm tra tin nhắn trên thiết bị{" "}
+                              {otpChannel === "sms"
+                                ? "(hỗ trợ WebOTP tự động điền)"
+                                : "hoặc hộp thư đến"}
+                              .
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] uppercase tracking-wider text-[#24402f]/70">
+                          Tên xưng hô (nếu là khách mới)
+                        </label>
+                        <input
+                          value={otpFullName}
+                          onChange={(e) => setOtpFullName(e.target.value)}
+                          placeholder="Ví dụ: Cô Lan / Anh Minh"
+                          className="h-10 w-full border border-[#a9873f]/45 bg-[#f6f1e4] px-3 text-xs text-[#24402f] focus:outline-none rounded-none"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <Button
+                    type="submit"
+                    disabled={submitting || isCurrentChannelExhausted}
+                    className="h-11 w-full bg-[#24402f] text-xs uppercase tracking-[0.18em] text-[#ede4d0] hover:bg-[#1a3023] disabled:opacity-50 rounded-none"
+                  >
+                    {submitting
+                      ? "Đang xử lý..."
+                      : isCurrentChannelExhausted
+                        ? `Đã hết lượt OTP ${otpChannel === "sms" ? "SMS" : "Email"} hôm nay`
+                        : otpSent
+                          ? "Xác nhận OTP & Vào Tiệm"
+                          : `Nhận mã OTP qua ${otpChannel === "sms" ? "SMS" : "Email"}`}
+                    <ArrowRight size={14} className="ml-2" />
+                  </Button>
+                </form>
+                <button
+                  type="button"
+                  onClick={() => setTab("credentials")}
+                  className="w-full border border-[#24402f]/25 bg-[#e3d8c1]/65 py-2.5 text-center text-[11px] font-medium text-[#24402f] transition hover:border-[#24402f] hover:bg-[#e3d8c1] rounded-none"
+                >
+                  Đã có tài khoản mật khẩu? Đăng nhập bằng Mật khẩu →
+                </button>
+              </div>
+            ) : tab === "credentials" && admin2fa ? (
+              /* Step 2 Verification Panel for Super Admin */
+              <form onSubmit={handleVerifyAdmin2fa} className="mt-6 space-y-4">
+                <div className="border border-[#a9873f] bg-[#f6f1e4] p-4 text-xs text-[#24402f] rounded-none">
+                  <div className="flex items-center gap-2 font-semibold uppercase tracking-wider text-[11px] text-[#24402f]">
+                    <ShieldCheck size={16} className="text-[#a9873f]" />
+                    Xác thực 2 lớp · Chủ Sáng Lập
+                  </div>
+                  <p className="mt-2 leading-relaxed text-[#24402f]/85">
+                    Mã OTP xác thực 6 chữ số đã được gửi tới hộp thư quản trị{" "}
+                    <strong>{admin2fa.maskedEmail}</strong>. Vui lòng nhập mã để mở Bảng Điều Khiển.
+                  </p>
+                  {admin2fa.sandboxCodeHint && (
+                    <p className="mt-1.5 text-[11px] text-[#8f2f29]">
+                      Chế độ thử nghiệm nội bộ — Mã Sandbox:{" "}
+                      <strong>{admin2fa.sandboxCodeHint}</strong>
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
+                    Mã OTP Email Quản Trị (6 chữ số)
+                  </label>
+                  <input
+                    required
+                    autoFocus
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={admin2faCode}
+                    onChange={(e) => setAdmin2faCode(e.target.value)}
+                    placeholder="••••••"
+                    className="h-12 w-full border border-[#24402f] bg-[#f6f1e4] px-3 text-center text-lg font-semibold tracking-[0.4em] text-[#24402f] focus:outline-none rounded-none tabular-nums"
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  disabled={submitting || admin2faCode.trim().length !== 6}
+                  className="h-11 w-full bg-[#24402f] text-xs uppercase tracking-[0.18em] text-[#ede4d0] hover:bg-[#1a3023] rounded-none"
+                >
+                  {submitting ? "Đang xác thực 2 lớp..." : "Xác nhận OTP & Vào Quản Trị"}
+                  <ArrowRight size={14} className="ml-2" />
+                </Button>
+
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      setAdmin2fa(null);
+                      setAdmin2faCode("");
+                    }}
+                    className="inline-flex items-center gap-1 text-[#24402f]/80 underline underline-offset-4 hover:text-[#24402f]"
+                  >
+                    <ArrowLeft size={12} /> Nhập lại mật khẩu
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleResendAdmin2fa()}
+                    className="font-medium text-[#24402f] underline underline-offset-4 hover:text-[#a9873f]"
+                  >
+                    Gửi lại mã OTP mới
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleCredentialsSubmit} className="mt-6 space-y-4">
+                {tab === "credentials" ? (
                   <>
                     <div>
                       <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
-                        Mã OTP 6 chữ số (Tự động điền từ SMS nếu có)
+                        Email, Tên đăng nhập hoặc Số điện thoại
+                      </label>
+                      <div className="relative">
+                        <User size={15} className="absolute left-3 top-3.5 text-[#a9873f]" />
+                        <input
+                          required
+                          value={identifier}
+                          onChange={(e) => setIdentifier(e.target.value)}
+                          placeholder="email@example.vn hoặc tên đăng nhập"
+                          className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] pl-10 pr-3 text-sm text-[#24402f] placeholder:text-[#24402f]/40 focus:border-[#24402f] focus:outline-none rounded-none"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
+                        Mật khẩu
+                      </label>
+                      <div className="relative">
+                        <KeyRound size={15} className="absolute left-3 top-3.5 text-[#a9873f]" />
+                        <input
+                          required
+                          type="password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="••••••••"
+                          className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] pl-10 pr-3 text-sm text-[#24402f] placeholder:text-[#24402f]/40 focus:border-[#24402f] focus:outline-none rounded-none"
+                        />
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
+                        Họ và tên
                       </label>
                       <input
                         required
-                        autoComplete="one-time-code"
-                        inputMode="numeric"
-                        maxLength={6}
-                        value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value)}
-                        placeholder={
-                          sandboxHint ? `Nhập 6 số (mẫu: ${sandboxHint})` : "Nhập 6 chữ số"
-                        }
-                        className="h-11 w-full border border-[#24402f] bg-[#f6f1e4] px-3 text-center text-base font-semibold tracking-[0.35em] text-[#24402f] focus:outline-none rounded-none tabular-nums"
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="Nguyễn Minh Hằng"
+                        className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
                       />
-                      <p className="mt-1.5 text-[11px] text-[#24402f]/75">
-                        {sandboxHint ? (
-                          <span>
-                            Chế độ thử nghiệm nội bộ — Mã Sandbox: <strong>{sandboxHint}</strong>
-                          </span>
-                        ) : (
-                          <span>
-                            Kiểm tra tin nhắn trên thiết bị{" "}
-                            {otpChannel === "sms"
-                              ? "(hỗ trợ WebOTP tự động điền)"
-                              : "hoặc hộp thư đến"}
-                            .
-                          </span>
-                        )}
-                      </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
+                          Email
+                        </label>
+                        <input
+                          required
+                          type="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="ten@example.vn"
+                          className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
+                          Số điện thoại
+                        </label>
+                        <input
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="0912345678"
+                          className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
+                        />
+                      </div>
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] uppercase tracking-wider text-[#24402f]/70">
-                        Tên xưng hô (nếu là khách mới)
+                      <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
+                        Mật khẩu (tối thiểu 6 ký tự)
                       </label>
                       <input
-                        value={otpFullName}
-                        onChange={(e) => setOtpFullName(e.target.value)}
-                        placeholder="Ví dụ: Cô Lan / Anh Minh"
-                        className="h-10 w-full border border-[#a9873f]/45 bg-[#f6f1e4] px-3 text-xs text-[#24402f] focus:outline-none rounded-none"
+                        required
+                        minLength={6}
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
                       />
                     </div>
                   </>
@@ -832,254 +1019,72 @@ function LoginFormContent() {
 
                 <Button
                   type="submit"
-                  disabled={submitting || isCurrentChannelExhausted}
-                  className="h-11 w-full bg-[#24402f] text-xs uppercase tracking-[0.18em] text-[#ede4d0] hover:bg-[#1a3023] disabled:opacity-50 rounded-none"
+                  disabled={submitting}
+                  className="h-11 w-full bg-[#24402f] text-xs uppercase tracking-[0.2em] text-[#ede4d0] hover:bg-[#1a3023] rounded-none"
                 >
                   {submitting
-                    ? "Đang xử lý..."
-                    : isCurrentChannelExhausted
-                      ? `Đã hết lượt OTP ${otpChannel === "sms" ? "SMS" : "Email"} hôm nay`
-                      : otpSent
-                        ? "Xác nhận OTP & Vào Tiệm"
-                        : `Nhận mã OTP qua ${otpChannel === "sms" ? "SMS" : "Email"}`}
+                    ? "Đang xác thực..."
+                    : tab === "credentials"
+                      ? "Đăng Nhập Vào Tiệm"
+                      : "Hoàn Tất Đăng Ký"}
                   <ArrowRight size={14} className="ml-2" />
                 </Button>
               </form>
-              <button
-                type="button"
-                onClick={() => setTab("credentials")}
-                className="w-full border border-[#24402f]/25 bg-[#e3d8c1]/65 py-2.5 text-center text-[11px] font-medium text-[#24402f] transition hover:border-[#24402f] hover:bg-[#e3d8c1] rounded-none"
-              >
-                Đã có tài khoản mật khẩu? Đăng nhập bằng Mật khẩu →
-              </button>
-            </div>
-          ) : tab === "credentials" && admin2fa ? (
-            /* Step 2 Verification Panel for Super Admin */
-            <form onSubmit={handleVerifyAdmin2fa} className="mt-6 space-y-4">
-              <div className="border border-[#a9873f] bg-[#f6f1e4] p-4 text-xs text-[#24402f] rounded-none">
-                <div className="flex items-center gap-2 font-semibold uppercase tracking-wider text-[11px] text-[#24402f]">
-                  <ShieldCheck size={16} className="text-[#a9873f]" />
-                  Xác thực 2 lớp · Chủ Sáng Lập
-                </div>
-                <p className="mt-2 leading-relaxed text-[#24402f]/85">
-                  Mã OTP xác thực 6 chữ số đã được gửi tới hộp thư quản trị{" "}
-                  <strong>{admin2fa.maskedEmail}</strong>. Vui lòng nhập mã để mở Bảng Điều Khiển.
-                </p>
-                {admin2fa.sandboxCodeHint && (
-                  <p className="mt-1.5 text-[11px] text-[#8f2f29]">
-                    Chế độ thử nghiệm nội bộ — Mã Sandbox:{" "}
-                    <strong>{admin2fa.sandboxCodeHint}</strong>
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
-                  Mã OTP Email Quản Trị (6 chữ số)
-                </label>
-                <input
-                  required
-                  autoFocus
-                  autoComplete="one-time-code"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={admin2faCode}
-                  onChange={(e) => setAdmin2faCode(e.target.value)}
-                  placeholder="••••••"
-                  className="h-12 w-full border border-[#24402f] bg-[#f6f1e4] px-3 text-center text-lg font-semibold tracking-[0.4em] text-[#24402f] focus:outline-none rounded-none tabular-nums"
-                />
-              </div>
-
-              <Button
-                type="submit"
-                disabled={submitting || admin2faCode.trim().length !== 6}
-                className="h-11 w-full bg-[#24402f] text-xs uppercase tracking-[0.18em] text-[#ede4d0] hover:bg-[#1a3023] rounded-none"
-              >
-                {submitting ? "Đang xác thực 2 lớp..." : "Xác nhận OTP & Vào Quản Trị"}
-                <ArrowRight size={14} className="ml-2" />
-              </Button>
-
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => {
-                    setAdmin2fa(null);
-                    setAdmin2faCode("");
-                  }}
-                  className="inline-flex items-center gap-1 text-[#24402f]/80 underline underline-offset-4 hover:text-[#24402f]"
-                >
-                  <ArrowLeft size={12} /> Nhập lại mật khẩu
-                </button>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => void handleResendAdmin2fa()}
-                  className="font-medium text-[#24402f] underline underline-offset-4 hover:text-[#a9873f]"
-                >
-                  Gửi lại mã OTP mới
-                </button>
-              </div>
-            </form>
-          ) : (
-            <form onSubmit={handleCredentialsSubmit} className="mt-6 space-y-4">
-              {tab === "credentials" ? (
-                <>
-                  <div>
-                    <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
-                      Email, Tên đăng nhập hoặc Số điện thoại
-                    </label>
-                    <div className="relative">
-                      <User size={15} className="absolute left-3 top-3.5 text-[#a9873f]" />
-                      <input
-                        required
-                        value={identifier}
-                        onChange={(e) => setIdentifier(e.target.value)}
-                        placeholder="email@example.vn hoặc tên đăng nhập"
-                        className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] pl-10 pr-3 text-sm text-[#24402f] placeholder:text-[#24402f]/40 focus:border-[#24402f] focus:outline-none rounded-none"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
-                      Mật khẩu
-                    </label>
-                    <div className="relative">
-                      <KeyRound size={15} className="absolute left-3 top-3.5 text-[#a9873f]" />
-                      <input
-                        required
-                        type="password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="••••••••"
-                        className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] pl-10 pr-3 text-sm text-[#24402f] placeholder:text-[#24402f]/40 focus:border-[#24402f] focus:outline-none rounded-none"
-                      />
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <div>
-                    <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
-                      Họ và tên
-                    </label>
-                    <input
-                      required
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Nguyễn Minh Hằng"
-                      className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
-                    />
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
-                        Email
-                      </label>
-                      <input
-                        required
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="ten@example.vn"
-                        className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
-                        Số điện thoại
-                      </label>
-                      <input
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="0912345678"
-                        className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-[#24402f]/80">
-                      Mật khẩu (tối thiểu 6 ký tự)
-                    </label>
-                    <input
-                      required
-                      minLength={6}
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="h-11 w-full border border-[#a9873f]/50 bg-[#f6f1e4] px-3 text-sm text-[#24402f] focus:border-[#24402f] focus:outline-none rounded-none"
-                    />
-                  </div>
-                </>
-              )}
-
-              <Button
-                type="submit"
-                disabled={submitting}
-                className="h-11 w-full bg-[#24402f] text-xs uppercase tracking-[0.2em] text-[#ede4d0] hover:bg-[#1a3023] rounded-none"
-              >
-                {submitting
-                  ? "Đang xác thực..."
-                  : tab === "credentials"
-                    ? "Đăng Nhập Vào Tiệm"
-                    : "Hoàn Tất Đăng Ký"}
-                <ArrowRight size={14} className="ml-2" />
-              </Button>
-            </form>
-          )}
-
-          {/* Social OAuth Buttons */}
-          <div className="mt-7 border-t border-[#a9873f]/35 pt-6">
-            <p className="mb-3 text-center text-[11px] uppercase tracking-[0.18em] text-[#24402f]/65">
-              Hoặc tiếp tục bằng tài khoản
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => void handleOAuthLogin("google")}
-                className="flex items-center justify-center gap-2 border border-[#a9873f]/55 bg-[#f6f1e4] py-2.5 text-xs font-medium text-[#24402f] transition hover:border-[#24402f] disabled:opacity-50 rounded-none"
-              >
-                <GoogleLogoSvg /> Google
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => void handleOAuthLogin("facebook")}
-                className="flex items-center justify-center gap-2 border border-[#a9873f]/55 bg-[#f6f1e4] py-2.5 text-xs font-medium text-[#24402f] transition hover:border-[#24402f] disabled:opacity-50 rounded-none"
-              >
-                <FacebookLogoSvg /> Facebook
-              </button>
-            </div>
-
-            {oauthNotice && (
-              <div className="mt-3 border border-[#a9873f]/60 bg-[#e3d8c1]/85 p-3.5 text-xs text-[#24402f] rounded-none">
-                <div className="flex items-center justify-between gap-2">
-                  <strong className="uppercase tracking-wider text-[10px] text-[#8f2f29]">
-                    OAuth {oauthNotice.provider === "google" ? "Google" : "Facebook"} chưa kích hoạt
-                  </strong>
-                  <button
-                    type="button"
-                    onClick={() => setOauthNotice(null)}
-                    className="text-[11px] underline"
-                  >
-                    Đóng
-                  </button>
-                </div>
-                <p className="mt-1.5 leading-relaxed text-[#24402f]/80">{oauthNotice.message}</p>
-              </div>
             )}
-          </div>
 
-          <div className="mt-6 text-center text-xs text-[#24402f]/70">
-            <Link href="/cuahang" className="underline underline-offset-4 hover:text-[#24402f]">
-              ← Quay lại dạo tiệm hoa Hương Ly
-            </Link>
+            {/* Social OAuth Buttons */}
+            <div className="mt-7 border-t border-[#a9873f]/35 pt-6">
+              <p className="mb-3 text-center text-[11px] uppercase tracking-[0.18em] text-[#24402f]/65">
+                Hoặc tiếp tục bằng tài khoản
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleOAuthLogin("google")}
+                  className="flex items-center justify-center gap-2 border border-[#a9873f]/55 bg-[#f6f1e4] py-2.5 text-xs font-medium text-[#24402f] transition hover:border-[#24402f] disabled:opacity-50 rounded-none"
+                >
+                  <GoogleLogoSvg /> Google
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleOAuthLogin("facebook")}
+                  className="flex items-center justify-center gap-2 border border-[#a9873f]/55 bg-[#f6f1e4] py-2.5 text-xs font-medium text-[#24402f] transition hover:border-[#24402f] disabled:opacity-50 rounded-none"
+                >
+                  <FacebookLogoSvg /> Facebook
+                </button>
+              </div>
+
+              {oauthNotice && (
+                <div className="mt-3 border border-[#a9873f]/60 bg-[#e3d8c1]/85 p-3.5 text-xs text-[#24402f] rounded-none">
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="uppercase tracking-wider text-[10px] text-[#8f2f29]">
+                      OAuth {oauthNotice.provider === "google" ? "Google" : "Facebook"} chưa kích
+                      hoạt
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={() => setOauthNotice(null)}
+                      className="text-[11px] underline"
+                    >
+                      Đóng
+                    </button>
+                  </div>
+                  <p className="mt-1.5 leading-relaxed text-[#24402f]/80">{oauthNotice.message}</p>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-6 text-center text-xs text-[#24402f]/70">
+              <Link href="/cuahang" className="underline underline-offset-4 hover:text-[#24402f]">
+                ← Quay lại dạo tiệm hoa Hương Ly
+              </Link>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 

@@ -2001,6 +2001,7 @@ export async function verifyOtpChallengeRecord(input: {
     process.env["BREVO_API_KEY"]?.trim() ||
     process.env["RESEND_API_KEY"]?.trim() ||
     (process.env["MAILJET_API_KEY"]?.trim() && process.env["MAILJET_SECRET_KEY"]?.trim()) ||
+    process.env["MAILERSEND_API_KEY"]?.trim() ||
     process.env["SMTP2GO_API_KEY"]?.trim() ||
     process.env["POSTMARK_SERVER_TOKEN"]?.trim() ||
     (process.env["MAILGUN_API_KEY"]?.trim() && process.env["MAILGUN_DOMAIN"]?.trim()) ||

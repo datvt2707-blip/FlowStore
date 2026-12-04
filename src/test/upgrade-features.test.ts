@@ -212,6 +212,31 @@ describe("Unified Email Provider & Payment / AI Assistant Services", () => {
     expect(calledUrls.slice(callsBeforeR4)).toEqual(["https://api.brevo.com/v3/smtp/email"]);
   });
 
+  it("gửi email thành công qua MailerSend API v1 khi cấu hình MAILERSEND_API_KEY", async () => {
+    vi.stubEnv("ACTIVE_EMAIL_PROVIDER_ORDER_STATUS", "mailersend");
+    vi.stubEnv("MAILERSEND_API_KEY", "mlsn_test_token_123");
+
+    const fetchMock = vi.fn(async () => new Response("", { status: 202 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await sendTransactionalEmail({
+      to: "khach@example.vn",
+      subject: "Xác nhận đơn hoa",
+      html: "<p>Cảm ơn quý khách</p>",
+    });
+    expect(res.ok).toBe(true);
+    expect(res.provider).toBe("mailersend");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.mailersend.com/v1/email",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          Authorization: "Bearer mlsn_test_token_123",
+        }),
+      }),
+    );
+  });
+
   it("trợ lý AI Web fallback trả lời dữ liệu thật từ catalog và từ chối bịa", async () => {
     const res = await askFloristAssistant({
       message: "Cửa hàng mở cửa giờ nào và địa chỉ ở đâu?",

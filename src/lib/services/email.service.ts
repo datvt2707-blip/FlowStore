@@ -9,7 +9,7 @@ import {
  * DỊCH VỤ EMAIL ĐA NHÀ CUNG CẤP & PHÂN LUỒNG 2 KÊNH ĐỘC LẬP
  * ==============================================================================
  * 1) Luồng Đơn Hàng, Hóa Đơn, Nhắc Dịp (`stream: "order_status"` — mặc định):
- *    Đọc `ACTIVE_EMAIL_PROVIDER_ORDER_STATUS` (VD: "resend,mailjet,smtp2go,postmark")
+ *    Đọc `ACTIVE_EMAIL_PROVIDER_ORDER_STATUS` (VD: "resend,mailjet,mailersend,postmark")
  * 2) Luồng Mã OTP Xác Thực Đăng Nhập (`stream: "otp"`):
  *    Đọc `ACTIVE_EMAIL_PROVIDER_OTP_EMAIL` (VD: "mailgun" hoặc "resend,brevo")
  * 3) Tương thích ngược: nếu chưa đặt 2 biến theo luồng trên, tự dùng `ACTIVE_EMAIL_PROVIDER`.
@@ -20,7 +20,7 @@ import {
  */
 
 export type EmailProviderKey =
-  "brevo" | "resend" | "mailjet" | "smtp2go" | "postmark" | "mailgun" | "smtp";
+  "brevo" | "resend" | "mailjet" | "mailersend" | "smtp2go" | "postmark" | "mailgun" | "smtp";
 
 export type EmailStreamKey = "order_status" | "otp";
 
@@ -28,6 +28,7 @@ const VALID_PROVIDERS: EmailProviderKey[] = [
   "brevo",
   "resend",
   "mailjet",
+  "mailersend",
   "smtp2go",
   "postmark",
   "mailgun",
@@ -38,6 +39,7 @@ const API_AUTO_DETECT_ORDER: EmailProviderKey[] = [
   "resend",
   "brevo",
   "mailjet",
+  "mailersend",
   "smtp2go",
   "postmark",
   "mailgun",
@@ -83,6 +85,7 @@ export function isEmailProviderConfigured(provider: EmailProviderKey): boolean {
       process.env["MAILJET_API_KEY"]?.trim() && process.env["MAILJET_SECRET_KEY"]?.trim(),
     );
   }
+  if (provider === "mailersend") return Boolean(process.env["MAILERSEND_API_KEY"]?.trim());
   if (provider === "smtp2go") return Boolean(process.env["SMTP2GO_API_KEY"]?.trim());
   if (provider === "postmark") return Boolean(process.env["POSTMARK_SERVER_TOKEN"]?.trim());
   if (provider === "mailgun") {
@@ -120,6 +123,8 @@ function getProviderDailyLimit(provider: EmailProviderKey): number {
       return readDailyLimitEnv("BREVO_DAILY_LIMIT", 300);
     case "mailjet":
       return readDailyLimitEnv("MAILJET_DAILY_LIMIT", 200);
+    case "mailersend":
+      return readDailyLimitEnv("MAILERSEND_DAILY_LIMIT", 100);
     case "smtp2go":
       return readDailyLimitEnv("SMTP2GO_DAILY_LIMIT", 30);
     case "postmark":
@@ -262,6 +267,30 @@ async function dispatchViaSingleProvider(
       return { ok: false, error: errText || `HTTP ${res.status}` };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : "Mailjet error" };
+    }
+  }
+
+  if (provider === "mailersend") {
+    try {
+      const res = await fetch("https://api.mailersend.com/v1/email", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${process.env["MAILERSEND_API_KEY"]!.trim()}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: { email: input.fromObj.email, name: input.fromObj.name },
+          to: [{ email: input.to.trim() }],
+          subject: input.subject,
+          html: input.html,
+          ...(input.text ? { text: input.text } : {}),
+        }),
+      });
+      if (res.ok) return { ok: true };
+      const errText = await res.text().catch(() => "");
+      return { ok: false, error: errText || `HTTP ${res.status}` };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : "MailerSend error" };
     }
   }
 
